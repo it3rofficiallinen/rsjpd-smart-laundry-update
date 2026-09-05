@@ -1,0 +1,49 @@
+import { useEffect } from 'react'
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom'
+import LoginPage from './pages/LoginPage'
+import MainLayout from './components/layout/MainLayout'
+import DashboardPage from './pages/DashboardPage'
+import RFIDActionPage from './pages/RFIDActionPage'
+import LaundryPage from './pages/LaundryPage'
+import RegisterTagsPage from './pages/RegisterTagsPage'
+import ReaderSettingsPage from './pages/ReaderSettingsPage'
+import StatusDetailPage from './pages/StatusDetailPage'
+import RoomDetailPage from './pages/RoomDetailPage'
+import TagLookupPage from './pages/TagLookupPage'
+import RecordPage from './pages/RecordPage'
+import { useAuth } from './store/auth'
+
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth()
+  if (!user) return <Navigate to="/login" replace />
+  return children
+}
+
+export default function App() {
+  const { user } = useAuth()
+
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <MainLayout />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<DashboardPage />} />
+        <Route path="rfid-action" element={<RFIDActionPage />} />
+        <Route path="laundry/:mode" element={<LaundryPage />} />
+        <Route path="register-tags" element={<RegisterTagsPage />} />
+        <Route path="reader-settings" element={<ReaderSettingsPage />} />
+        <Route path="status/:statusCode" element={<StatusDetailPage />} />
+        <Route path="rooms/:roomId" element={<RoomDetailPage />} />
+        <Route path="tag-lookup" element={<TagLookupPage />} />
+        <Route path="record" element={<RecordPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  )
+}
