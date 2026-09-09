@@ -5,7 +5,7 @@ import { toast } from '../components/ui/toast'
 
 export default function ReaderSettingsPage() {
   const [ip, setIp] = useState('192.168.0.250')
-  const [port, setPort] = useState('9090')
+  const [port, setPort] = useState('27011')
   const [useCom, setUseCom] = useState(false)
   const [comPort, setComPort] = useState('1')
   const [baud, setBaud] = useState('57600')

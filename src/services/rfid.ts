@@ -2,6 +2,7 @@ import { TagEvent } from '../types/ipc'
 import { isElectron } from '../types/electron'
 import { Config } from '../config/config'
 import { toast } from '../components/ui/toast'
+import { logActivity, classifyLevel, ActivitySource, ActivityLevel } from '../store/activityLog'
 
 type LogCallback = (msg: string) => void
 type TagCallback = (tag: TagEvent) => void
@@ -33,7 +34,7 @@ export const RfidReaderService = {
     if (!ensureElectron()) return { ok: false, message: 'Electron tidak tersedia' }
     const defaultOpts = {
       ip: '192.168.0.250',
-      port: 9090,
+      port: 27011,
       useCom: false,
     }
     return (await window.electronApi!.reader.connect({ ...defaultOpts, ...opts })) as any
@@ -95,14 +96,33 @@ export const RfidReaderService = {
 }
 
 if (isElectron()) {
-  window.electronApi!.reader.onLog((msg) => logCallbacks.forEach((cb) => cb(msg)))
+  window.electronApi!.reader.onLog((msg) => {
+    logActivity(classifyLevel(msg), 'reader', msg.replace(/^\[RFID\]\s*/i, ''))
+    logCallbacks.forEach((cb) => cb(msg))
+  })
   window.electronApi!.reader.onTag((tag) => tagCallbacks.forEach((cb) => cb(tag)))
-  window.electronApi!.reader.onConnection((info) => connectionCallbacks.forEach((cb) => cb(info)))
+  window.electronApi!.reader.onConnection((info: any) => {
+    if (info.connected !== undefined) {
+      const extra = info.message ? ` (${info.message})` : ''
+      if (info.connected) logActivity('success', 'reader', `Reader terhubung${extra}`)
+      else if (info.busy) logActivity('info', 'reader', `Menghubungkan reader...${extra}`)
+      else logActivity('warning', 'reader', `Reader terputus${extra}`)
+    }
+    if (info.scanning !== undefined) {
+      logActivity(
+        info.scanning ? 'success' : 'info',
+        'reader',
+        info.scanning ? 'Scan dimulai' : 'Scan dihentikan',
+      )
+    }
+    connectionCallbacks.forEach((cb) => cb(info))
+  })
 }
 
 // --- Simulation mode (for development without hardware) ---
 function startSimulation() {
   if (simTimer) return
+  logActivity('warning', 'reader', 'Mode simulasi aktif (tanpa hardware reader)')
   simulatedTags = [
     '300833B2DDD9014000000001',
     '300833B2DDD9014000000002',

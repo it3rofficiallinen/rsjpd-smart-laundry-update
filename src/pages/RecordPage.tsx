@@ -1,13 +1,22 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { EmptyState, Modal, Spinner } from '../components/ui/badges'
+import { toast } from '../components/ui/toast'
 import {
+  exportReportExcel,
+  getReportItemTags,
   getReportItems,
-  getReportRoomUsing,
-  getReportStorage,
   getReportLaundry,
   getReportPemusnahan,
+  getReportRoomUsing,
+  getReportRooms,
+  getReportRoomUsingDetail,
+  getReportRoomUsingDetailTags,
+  getReportStorage,
+  ReportExportKind,
 } from '../services/rfidData'
-import { Spinner, EmptyState } from '../components/ui/badges'
-import { formatDateTime } from '../services/auth'
+import RecordTable, { RecordColumn } from '../components/record/RecordTable'
+import { BarTrend, CHART_COLORS, DonutChart } from '../components/record/RecordCharts'
+import CompareView from '../components/record/CompareView'
 
 const TABS = [
   { key: 'barang', label: 'Barang' },
@@ -15,137 +24,88 @@ const TABS = [
   { key: 'penyimpanan', label: 'Penyimpanan' },
   { key: 'pencucian', label: 'Pencucian' },
   { key: 'pemusnahan', label: 'Pemusnahan' },
+  { key: 'compare', label: 'Kirim vs Kembali' },
 ] as const
 
 type TabKey = (typeof TABS)[number]['key']
-
-const PAGE_SIZE = 10
 
 function todayISO(): string {
   return new Date().toISOString().slice(0, 10)
 }
 
-function Pagination({
-  page,
-  pageCount,
-  onPage,
-  total,
-}: {
-  page: number
-  pageCount: number
-  onPage: (p: number) => void
-  total: number
-}) {
-  if (pageCount <= 1) return null
-  const pages = Array.from({ length: pageCount }, (_, i) => i + 1)
-  return (
-    <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
-      <span className="text-xs text-gray-400">{total} data</span>
-      <div className="flex items-center gap-1.5">
-        <button
-          onClick={() => onPage(page - 1)}
-          disabled={page <= 1}
-          className="px-2.5 py-1 rounded-md text-xs text-slate-500 hover:bg-gray-100 disabled:opacity-30 transition-colors"
-        >
-          ‹
-        </button>
-        {pages.map((p) => (
-          <button
-            key={p}
-            onClick={() => onPage(p)}
-            className={`w-7 h-7 rounded-md text-xs font-medium transition-colors ${
-              p === page ? 'bg-primary text-white' : 'text-slate-500 hover:bg-gray-100'
-            }`}
-          >
-            {p}
-          </button>
-        ))}
-        <button
-          onClick={() => onPage(page + 1)}
-          disabled={page >= pageCount}
-          className="px-2.5 py-1 rounded-md text-xs text-slate-500 hover:bg-gray-100 disabled:opacity-30 transition-colors"
-        >
-          ›
-        </button>
-      </div>
-    </div>
-  )
+function dateDMY(d?: string): string {
+  if (!d) return '-'
+  const s = String(d).slice(0, 10)
+  const [y, m, dd] = s.split('-')
+  if (!y || !m || !dd) return s || '-'
+  return `${dd}-${m}-${y}`
 }
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
+function jam(r: any): string {
+  if (r && r.time_at) return String(r.time_at).slice(0, 8)
+  if (r && r.created_at && String(r.created_at).length > 10) return String(r.created_at).slice(11, 19)
+  return '-'
+}
+
+function tagLabel(r: any): string {
+  const s = [r.part, r.readable, r.material, r.size].filter(Boolean)
+  if (r.number) s.push(`No.${r.number}`)
+  return s.join('-') || String(r.itemtagid_id || r.tag_id || 'Item')
+}
+
+function Card({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <div className="card p-5">
-      <h2 className="font-semibold text-gray-800 mb-4">{title}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h2 className="font-semibold text-gray-800">{title}</h2>
+        {actions}
+      </div>
       {children}
     </div>
   )
 }
 
-function TableShell({ headers, children }: { headers: string[]; children: React.ReactNode }) {
+function ExportBtn({ busy, label, onClick }: { busy: boolean; label: string; onClick: () => void }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-gray-100">
-            {headers.map((h, i) => (
-              <th key={i} className="table-header">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-50">{children}</tbody>
-      </table>
-    </div>
+    <button onClick={onClick} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 transition-colors">
+      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3M4 19h16M6 4v5h5l2-2h5a1 1 0 0 1 1 1v10" />
+      </svg>
+      {busy ? 'Menyimpan...' : label}
+    </button>
   )
 }
 
-function PagedTable({
-  page,
-  pageCount,
-  onPage,
-  total,
-}: {
-  page: number
-  pageCount: number
-  onPage: (p: number) => void
-  total: number
-}) {
-  return <Pagination page={page} pageCount={pageCount} onPage={onPage} total={total} />
-}
-
-interface MiniStatProps {
-  label: string
-  value: number
-  highlighted?: boolean
-}
-
-function MiniStat({ label, value, highlighted }: MiniStatProps) {
-  return (
-    <div
-      className={`rounded-xl border p-4 ${
-        highlighted ? 'bg-primary border-primary text-white' : 'border-gray-100 bg-white text-gray-800'
-      }`}
-    >
-      <p className={`text-xs ${highlighted ? 'text-gray-200' : 'text-gray-500'}`}>{label}</p>
-      <p className="text-2xl font-bold mt-1 tabular-nums">{value}</p>
-    </div>
-  )
+interface ItemTagModalState {
+  item: any
+  tags: any[] | null
 }
 
 export default function RecordPage() {
   const [tab, setTab] = useState<TabKey>('barang')
   const [loading, setLoading] = useState(false)
-  const [page, setPage] = useState<Record<string, number>>({})
 
   const [items, setItems] = useState<any>(null)
   const [roomUsing, setRoomUsing] = useState<any>(null)
   const [storage, setStorage] = useState<any>(null)
   const [laundry, setLaundry] = useState<any>(null)
   const [pemusnahan, setPemusnahan] = useState<any>(null)
+  const [rooms, setRooms] = useState<any[]>([])
 
   const [filterFrom, setFilterFrom] = useState(todayISO())
   const [filterTo, setFilterTo] = useState(todayISO())
+
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [isExporting, setIsExporting] = useState<ReportExportKind | null>(null)
+
+  const [tagsModal, setTagsModal] = useState<ItemTagModalState | null>(null)
+
+  const [activeRoom, setActiveRoom] = useState<number | null>(null)
+  const [roomDetails, setRoomDetails] = useState<Record<string, any[]>>({})
+  const [activeRoomDate, setActiveRoomDate] = useState<string | null>(null)
+  const [roomTagLists, setRoomTagLists] = useState<Record<string, any[] | null>>({})
+  const [roomLoading, setRoomLoading] = useState(false)
+  const [roomTagsLoading, setRoomTagsLoading] = useState(false)
 
   const loadItems = useCallback(async () => {
     setLoading(true)
@@ -207,12 +167,21 @@ export default function RecordPage() {
     }
   }, [filterFrom, filterTo])
 
+  const loadRooms = useCallback(async () => {
+    try {
+      const res = await getReportRooms()
+      if (res.ok) setRooms(Array.isArray(res.data) ? res.data : [])
+    } catch {
+      setRooms([])
+    }
+  }, [])
+
   useEffect(() => {
     void loadItems()
-  }, [loadItems])
+    void loadRooms()
+  }, [loadItems, loadRooms])
 
   const applyFilter = () => {
-    setPage({})
     if (tab === 'ruangan') void loadRoomUsing()
     if (tab === 'penyimpanan') void loadStorage()
     if (tab === 'pencucian') void loadLaundry()
@@ -221,188 +190,381 @@ export default function RecordPage() {
 
   const switchTab = (t: TabKey) => {
     setTab(t)
-    setPage({})
     if (t === 'ruangan' && !roomUsing) void loadRoomUsing()
     if (t === 'penyimpanan' && !storage) void loadStorage()
     if (t === 'pencucian' && !laundry) void loadLaundry()
     if (t === 'pemusnahan' && !pemusnahan) void loadPemusnahan()
   }
 
-  const needsDateFilter = tab !== 'barang'
-
-  const slice = (list: any[], key: string): any[] => {
-    const arr = Array.isArray(list) ? list : []
-    const p = page[key] || 1
-    return arr.slice((p - 1) * PAGE_SIZE, (p - 1) * PAGE_SIZE + PAGE_SIZE)
+  const doExport = async (kind: ReportExportKind, params?: { from?: string; to?: string; ids?: (number | string)[] }) => {
+    setIsExporting(kind)
+    const out = await exportReportExcel(kind, params)
+    setIsExporting(null)
+    if (out.ok) toast.success('Laporan Excel tersimpan')
+    else if (!out.canceled) toast.error(out.message || 'Gagal mengekspor')
   }
 
-  const pageCount = (list: any[]): number => {
-    const arr = Array.isArray(list) ? list : []
-    return Math.max(1, Math.ceil(arr.length / PAGE_SIZE))
+  const toggleSel = (id: number) => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   }
 
+  const openItemTags = async (item: any) => {
+    setTagsModal({ item, tags: null })
+    try {
+      const res = await getReportItemTags(item.id_item)
+      setTagsModal({ item, tags: res.ok ? res.data?.data ?? [] : [] })
+    } catch {
+      setTagsModal({ item, tags: [] })
+    }
+  }
+
+  const openRoom = async (roomId: number) => {
+    setActiveRoom(roomId)
+    setActiveRoomDate(null)
+    if (roomDetails[roomId]) return
+    setRoomLoading(true)
+    setRoomDetails((prev) => ({ ...prev, [roomId]: [] }))
+    try {
+      const res = await getReportRoomUsingDetail(roomId)
+      if (res.ok) setRoomDetails((prev) => ({ ...prev, [roomId]: res.data ?? [] }))
+    } catch {
+      setRoomDetails((prev) => ({ ...prev, [roomId]: [] }))
+    } finally {
+      setRoomLoading(false)
+    }
+  }
+
+  const openRoomDate = async (roomId: number, date: string) => {
+    setActiveRoomDate(date)
+    const key = `${roomId}:${date}`
+    if (roomTagLists[key]) return
+    setRoomTagsLoading(true)
+    setRoomTagLists((prev) => ({ ...prev, [key]: null }))
+    try {
+      const res = await getReportRoomUsingDetailTags(roomId, date)
+      setRoomTagLists((prev) => ({ ...prev, [key]: res.ok ? res.data ?? [] : [] }))
+    } catch {
+      setRoomTagLists((prev) => ({ ...prev, [key]: [] }))
+    } finally {
+      setRoomTagsLoading(false)
+    }
+  }
+
+  const needsDateFilter = tab !== 'barang' && tab !== 'compare'
   const tabLabel = TABS.find((t) => t.key === tab)?.label
+
+  const tagColumns = (roomLabel: string): RecordColumn<any>[] => [
+    { key: 'itemtagid_id', header: 'Tag ID', render: (r) => <span className="font-mono text-xs">{r.itemtagid_id || '-'}</span> },
+    { key: '__name', header: 'Nama Barang', render: (r) => tagLabel(r) },
+    { key: 'room_from_name', header: roomLabel, render: (r) => r.room_from_name || '-' },
+    { key: 'created_at', header: 'Tanggal', render: (r) => dateDMY(r.created_at) },
+    { key: 'created_at', header: 'Jam', render: (r) => jam(r) },
+  ]
 
   const renderBarang = () => {
     if (!items) return loading ? <Spinner /> : <EmptyState title="Tidak ada data" />
+    const locTotal = (items.locations ?? []).reduce((a: number, l: any) => a + Number(l.total || 0), 0)
+    const washTotal = (items.washing ?? []).reduce((a: number, w: any) => a + Number(w.total || 0), 0)
     return (
       <div className="space-y-5">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <Card title="Distribusi Lokasi">
-            {items.locations?.length ? (
-              <div className="space-y-3">
-                {items.locations.map((l: any) => (
-                  <div key={l.location} className="flex items-center justify-between text-sm">
-                    <span className="text-gray-600">{l.location}</span>
-                    <span className="font-semibold text-gray-800 tabular-nums">{l.total}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-gray-400">Tidak ada data</p>
-            )}
+            <DonutChart
+              segments={(items.locations ?? []).map((l: any, i: number) => ({
+                label: String(l.location),
+                value: Number(l.total || 0),
+                color: CHART_COLORS[i % CHART_COLORS.length],
+              }))}
+              centerLabel="Barang"
+              centerValue={locTotal}
+            />
           </Card>
           <Card title="Kondisi Cuci">
-            {items.washing?.length ? (
-              <div className="space-y-3">
-                {items.washing.map((w: any) => (
-                  <div key={w.status_condition} className="flex items-center justify-between text-sm">
-                    <span className="text-gray-600">{w.status_condition}</span>
-                    <span className="font-semibold text-gray-800 tabular-nums">{w.total}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-gray-400">Tidak ada data</p>
-            )}
+            <DonutChart
+              segments={(items.washing ?? []).map((w: any, i: number) => ({
+                label: String(w.status_condition),
+                value: Number(w.total || 0),
+                color: CHART_COLORS[(i + 3) % CHART_COLORS.length],
+              }))}
+              centerLabel="Barang"
+              centerValue={washTotal}
+            />
           </Card>
         </div>
-        <Card title="Data Barang">
+        <Card
+          title="Data Barang"
+          actions={
+            <ExportBtn
+              busy={isExporting === 'barang'}
+              label={selected.size ? `Excel (${selected.size})` : 'Excel'}
+              onClick={() => {
+                const params = selected.size ? { ids: Array.from(selected) } : undefined
+                void doExport('barang', { from: filterFrom, to: filterTo, ...params })
+              }}
+            />
+          }
+        >
           {items.items?.length ? (
-            <TableShell headers={['Part', 'Nama Barang', 'Material', 'Ukuran', 'Beredar', 'Gudang']}>
-              {slice(items.items, 'barang').map((it: any, i: number) => (
-                <tr key={i}>
-                  <td className="table-cell">{it.part || '-'}</td>
-                  <td className="table-cell">{it.readable || '-'}</td>
-                  <td className="table-cell">{it.material || '-'}</td>
-                  <td className="table-cell">{it.size || '-'}</td>
-                  <td className="table-cell text-center tabular-nums">{it.beredar ?? 0}</td>
-                  <td className="table-cell text-center tabular-nums">{it.gudang ?? 0}</td>
-                </tr>
-              ))}
-            </TableShell>
+            <RecordTable
+              rows={items.items}
+              numbering
+              searchPlaceholder="Cari part / nama / material / ukuran..."
+              onRowClick={(it) => openItemTags(it)}
+              rowTitle={(it) => `Lihat daftar tag ${it.readable || it.part || 'barang ini'}`}
+              columns={[
+                {
+                  key: '__sel',
+                  header: '',
+                  searchable: false,
+                  className: 'w-8',
+                  render: (it) => (
+                    <input
+                      type="checkbox"
+                      className="accent-emerald-600"
+                      checked={selected.has(it.id_item)}
+                      onChange={(e) => {
+                        e.stopPropagation()
+                        toggleSel(it.id_item)
+                      }}
+                    />
+                  ),
+                },
+                { key: 'part', header: 'Part', render: (it) => <span className="text-gray-500">{it.part || '-'}</span> },
+                {
+                  key: 'readable',
+                  header: 'Nama Barang',
+                  render: (it) => (
+                    <button
+                      onClick={() => openItemTags(it)}
+                      className="font-medium text-emerald-700 hover:underline text-left"
+                      title="Lihat daftar tag barang ini"
+                    >
+                      {it.readable || '-'}
+                    </button>
+                  ),
+                },
+                { key: 'material', header: 'Material' },
+                { key: 'size', header: 'Ukuran' },
+                { key: 'beredar', header: 'Beredar', align: 'center', render: (it) => <span className="tabular-nums">{it.beredar ?? 0}</span> },
+                { key: 'gudang', header: 'Gudang', align: 'center', render: (it) => <span className="tabular-nums">{it.gudang ?? 0}</span> },
+              ]}
+            />
           ) : (
             <EmptyState title="Tidak ada data barang" />
           )}
-          <PagedTable
-            page={page['barang'] || 1}
-            pageCount={pageCount(items.items)}
-            total={items.items?.length ?? 0}
-            onPage={(p) => setPage((prev) => ({ ...prev, barang: p }))}
-          />
         </Card>
       </div>
     )
   }
 
   const renderRuangan = () => {
-    if (!roomUsing) return loading ? <Spinner /> : <EmptyState title="Tidak ada data" />
+    if (!roomUsing && !rooms.length) return loading ? <Spinner /> : <EmptyState title="Tidak ada data" />
+    const catCount = new Map<string, number>()
+    rooms.forEach((r) => catCount.set(r.category_name || 'Lainnya', (catCount.get(r.category_name || 'Lainnya') || 0) + 1))
+    const catSegments = Array.from(catCount.entries()).map(([label, value], i) => ({
+      label,
+      value,
+      color: CHART_COLORS[i % CHART_COLORS.length],
+    }))
+    const roomBars = (roomUsing?.chart ?? []).map((c: any) => Number(c.total || 0))
+    const roomLabels = (roomUsing?.chart ?? []).map((c: any) => String(c.room_name || '-'))
+    const activeRows = (activeRoom != null ? roomDetails[activeRoom] ?? [] : []).filter(
+      (r) => !filterFrom || !filterTo || (String(r.created_at).slice(0, 10) >= filterFrom && String(r.created_at).slice(0, 10) <= filterTo),
+    )
     return (
       <div className="space-y-5">
-        <Card title="Rekap Pengiriman per Ruangan">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            {roomUsing.chart?.length ? (
-              roomUsing.chart.map((c: any, i: number) => (
-                <div key={i} className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                  <p className="text-xs text-gray-500 truncate">{c.room_name}</p>
-                  <p className="text-xl font-bold text-primary tabular-nums mt-1">{c.total}</p>
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-gray-400 col-span-full">Tidak ada data pada rentang tanggal terpilih</p>
-            )}
-          </div>
-        </Card>
-        <Card title="Rekapan Pengiriman">
-          {roomUsing.list?.length ? (
-            <TableShell headers={['No', 'Nama Petugas', 'Jumlah Item', 'Dikirim Ke Ruangan', 'Tanggal']}>
-              {slice(roomUsing.list, 'ruangan').map((r: any, i: number) => (
-                <tr key={i}>
-                  <td className="table-cell">{((page['ruangan'] || 1) - 1) * PAGE_SIZE + i + 1}</td>
-                  <td className="table-cell">{r.officer || '-'}</td>
-                  <td className="table-cell text-center tabular-nums">{r.count ?? 0}</td>
-                  <td className="table-cell">{r.room_name || '-'}</td>
-                  <td className="table-cell">{r.created_at ? formatDateTime(r.created_at) : '-'}</td>
-                </tr>
-              ))}
-            </TableShell>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <Card title="Jumlah Kirim per Ruangan">
+            <BarTrend labels={roomLabels} series={[{ dataKey: 'count', name: 'Jumlah Kirim', color: '#0d6efd', data: roomBars }]} />
+          </Card>
+          <Card title="Distribusi Kategori Ruangan">
+            <DonutChart segments={catSegments} centerLabel="Ruangan" centerValue={rooms.length} />
+          </Card>
+        </div>
+
+        <Card title="Daftar Ruangan" actions={roomLoading ? <Spinner size={16} /> : undefined}>
+          {rooms.length ? (
+            <RecordTable
+              rows={rooms}
+              numbering
+              searchPlaceholder="Cari nama ruangan / kategori..."
+              columns={[
+                {
+                  key: 'room',
+                  header: 'Nama Ruangan',
+                  render: (r) => (
+                    <button
+                      onClick={() => openRoom(r.id_room)}
+                      className={`inline-flex items-center gap-2 text-left ${activeRoom === r.id_room ? 'text-emerald-700 font-semibold' : 'text-gray-700 hover:text-emerald-700'}`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${activeRoom === r.id_room ? 'bg-emerald-600' : 'bg-gray-300'}`} />
+                      {r.room || '-'}
+                    </button>
+                  ),
+                },
+                { key: 'category_name', header: 'Kategori', render: (r) => <span className="text-gray-500">{r.category_name || '-'}</span> },
+              ]}
+            />
           ) : (
-            <EmptyState title="Belum ada pengiriman" />
+            <EmptyState title="Tidak ada ruangan" />
           )}
-          <PagedTable
-            page={page['ruangan'] || 1}
-            pageCount={pageCount(roomUsing.list)}
-            total={roomUsing.list?.length ?? 0}
-            onPage={(p) => setPage((prev) => ({ ...prev, ruangan: p }))}
-          />
         </Card>
+
+        {activeRoom != null && (
+          <Card title={`Rekap Pengiriman — ${rooms.find((r) => r.id_room === activeRoom)?.room || `Ruangan #${activeRoom}`}`}>
+            {activeRows.length ? (
+              <RecordTable
+                rows={activeRows}
+                numbering
+                searchPlaceholder="Cari petugas..."
+                columns={[
+                  { key: 'officer', header: 'Nama Petugas' },
+                  { key: 'count', header: 'Jumlah Item', align: 'center', render: (r) => <span className="tabular-nums">{r.count ?? 0}</span> },
+                  {
+                    key: 'created_at',
+                    header: 'Tanggal',
+                    render: (r) => (
+                      <button
+                        onClick={() => openRoomDate(activeRoom, String(r.created_at).slice(0, 10))}
+                        className="text-emerald-700 hover:underline"
+                        title="Lihat daftar RFID yang dikirim"
+                      >
+                        {dateDMY(r.created_at)}
+                      </button>
+                    ),
+                  },
+                ]}
+              />
+            ) : (
+              <EmptyState title="Belum ada pengiriman pada rentang terpilih" />
+            )}
+
+            {activeRoomDate && (
+              <div className="mt-5 border-t border-gray-100 pt-4">
+                <h3 className="text-sm font-semibold text-gray-700 mb-3">
+                  RFID dikirim — {dateDMY(activeRoomDate)}
+                  {roomTagsLoading && roomTagLists[`${activeRoom}:${activeRoomDate}`] == null ? (
+                    <Spinner size={14} />
+                  ) : (
+                    <span className="ml-2 text-xs font-normal text-gray-400">
+                      {roomTagLists[`${activeRoom}:${activeRoomDate}`]?.length ?? 0} tag
+                    </span>
+                  )}
+                </h3>
+                {roomTagsLoading && roomTagLists[`${activeRoom}:${activeRoomDate}`] == null ? (
+                  <div className="flex justify-center py-6">
+                    <Spinner size={20} />
+                  </div>
+                ) : (roomTagLists[`${activeRoom}:${activeRoomDate}`] ?? []).length ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm compact-table">
+                      <thead>
+                        <tr className="border-b border-gray-100">
+                          <th className="table-header w-8 text-gray-400">No</th>
+                          <th className="table-header">Tag ID</th>
+                          <th className="table-header">Item</th>
+                          <th className="table-header">Jam</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-50">
+                        {(roomTagLists[`${activeRoom}:${activeRoomDate}`] ?? []).map((t: any, i: number) => (
+                          <tr key={t.tag_id + i}>
+                            <td className="table-cell text-gray-400 tabular-nums text-xs">{i + 1}</td>
+                            <td className="table-cell font-mono text-xs">{t.tag_id || '-'}</td>
+                            <td className="table-cell text-xs">{tagLabel(t)}</td>
+                            <td className="table-cell text-xs tabular-nums">{jam(t)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <EmptyState title="Tidak ada tag pada tanggal tersebut" />
+                )}
+              </div>
+            )}
+          </Card>
+        )}
       </div>
     )
   }
 
   const renderStorage = () => {
     if (!storage) return loading ? <Spinner /> : <EmptyState title="Tidak ada data" />
+    const chart = storage.chart ?? {}
+    const inRows = chart.in ?? []
+    const outRows = chart.out ?? []
+    const monthKeys = new Set<string>()
+    ;[...inRows, ...outRows].forEach((r: any) => monthKeys.add(String(r.month)))
+    const monthLabels = Array.from(monthKeys).sort()
     return (
       <div className="space-y-5">
-        <Card title="Ringkasan Penyimpanan">
-          <div className="grid grid-cols-3 gap-3">
-            <MiniStat label="Masuk" value={storage.chart?.values?.[0] ?? 0} />
-            <MiniStat label="Keluar" value={storage.chart?.values?.[1] ?? 0} />
-            <MiniStat label="Total" value={storage.chart?.total ?? 0} highlighted />
-          </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <Card title="Ringkasan Masuk / Keluar">
+            <DonutChart
+              segments={[
+                { label: 'Masuk', value: chart.values?.[0] ?? 0, color: '#198754' },
+                { label: 'Keluar', value: chart.values?.[1] ?? 0, color: '#0d6efd' },
+              ]}
+              centerLabel="Total"
+              centerValue={chart.total ?? 0}
+            />
+          </Card>
+          <Card title="Tren Bulanan">
+            <BarTrend
+              labels={monthLabels}
+              series={[
+                { dataKey: 'in', name: 'Masuk', color: '#198754', data: monthLabels.map((m) => Number((inRows.find((r: any) => r.month === m) as any)?.total || 0)) },
+                { dataKey: 'out', name: 'Keluar', color: '#0d6efd', data: monthLabels.map((m) => Number((outRows.find((r: any) => r.month === m) as any)?.total || 0)) },
+              ]}
+            />
+          </Card>
+        </div>
+        <Card
+          title="Rekapan Pengiriman"
+          actions={<ExportBtn busy={isExporting === 'room-using'} label="Excel Rekapan" onClick={() => void doExport('room-using', { from: filterFrom, to: filterTo })} />}
+        >
+          {roomUsing?.list?.length ? (
+            <RecordTable
+              rows={roomUsing.list}
+              numbering
+              searchPlaceholder="Cari petugas / ruangan..."
+              columns={[
+                { key: 'officer', header: 'Nama Petugas' },
+                { key: 'count', header: 'Jumlah Item', align: 'center', render: (r) => <span className="tabular-nums">{r.count ?? 0}</span> },
+                { key: 'room_name', header: 'Dikirim Ke Ruangan' },
+                { key: 'created_at', header: 'Tanggal', render: (r) => dateDMY(r.created_at) },
+                { key: 'created_at', header: 'Jam', render: (r) => jam(r) },
+              ]}
+            />
+          ) : (
+            <EmptyState title="Belum ada pengiriman" />
+          )}
         </Card>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <Card title="Penyimpanan Masuk">
+          <Card
+            title="Penyimpanan Masuk"
+            actions={
+              <ExportBtn busy={isExporting === 'storage'} label="Excel Penyimpanan" onClick={() => void doExport('storage', { from: filterFrom, to: filterTo })} />
+            }
+          >
             {storage.in?.length ? (
-              <TableShell headers={['Tag ID', 'Nama Barang', 'Asal']}>
-                {slice(storage.in, 'storage-in').map((r: any, i: number) => (
-                  <tr key={i}>
-                    <td className="table-cell font-mono text-xs">{r.itemtagid_id || '-'}</td>
-                    <td className="table-cell">{r.readable || '-'}</td>
-                    <td className="table-cell">{r.room_from_name || '-'}</td>
-                  </tr>
-                ))}
-              </TableShell>
+              <RecordTable rows={storage.in} numbering searchPlaceholder="Cari tag / barang / ruangan..." columns={tagColumns('Ruang Asal')} />
             ) : (
               <EmptyState title="Belum ada data masuk" />
             )}
-            <PagedTable
-              page={page['storage-in'] || 1}
-              pageCount={pageCount(storage.in)}
-              total={storage.in?.length ?? 0}
-              onPage={(p) => setPage((prev) => ({ ...prev, ['storage-in']: p }))}
-            />
           </Card>
           <Card title="Penyimpanan Keluar">
             {storage.out?.length ? (
-              <TableShell headers={['Tag ID', 'Nama Barang', 'Ke Ruangan']}>
-                {slice(storage.out, 'storage-out').map((r: any, i: number) => (
-                  <tr key={i}>
-                    <td className="table-cell font-mono text-xs">{r.itemtagid_id || '-'}</td>
-                    <td className="table-cell">{r.readable || '-'}</td>
-                    <td className="table-cell">{r.room_from_name || '-'}</td>
-                  </tr>
-                ))}
-              </TableShell>
+              <RecordTable rows={storage.out} numbering searchPlaceholder="Cari tag / barang / ruangan..." columns={tagColumns('Ke Ruangan')} />
             ) : (
               <EmptyState title="Belum ada data keluar" />
             )}
-            <PagedTable
-              page={page['storage-out'] || 1}
-              pageCount={pageCount(storage.out)}
-              total={storage.out?.length ?? 0}
-              onPage={(p) => setPage((prev) => ({ ...prev, ['storage-out']: p }))}
-            />
           </Card>
         </div>
       </div>
@@ -411,79 +573,97 @@ export default function RecordPage() {
 
   const renderLaundry = () => {
     if (!laundry) return loading ? <Spinner /> : <EmptyState title="Tidak ada data" />
+    const chart = laundry.chart ?? {}
+    const series = [
+      { key: 'in', name: 'Masuk Kotor', color: '#6f42c1' },
+      { key: 'sitanala', name: 'Kirim Sitanala', color: '#ffc107' },
+      { key: 'bersih', name: 'Masuk Bersih', color: '#198754' },
+    ]
+    const monthKeys = new Set<string>()
+    series.forEach((s) => (chart[s.key] ?? []).forEach((r: any) => monthKeys.add(String(r.month))))
+    const monthLabels = Array.from(monthKeys).sort()
     return (
       <div className="space-y-5">
-        <Card title="Ringkasan Pencucian">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <MiniStat label="Masuk Kotor" value={laundry.chart?.values?.[0] ?? 0} />
-            <MiniStat label="Ke Sitanala" value={laundry.chart?.values?.[1] ?? 0} />
-            <MiniStat label="Masuk Bersih" value={laundry.chart?.values?.[2] ?? 0} />
-            <MiniStat label="Total" value={laundry.chart?.total ?? 0} highlighted />
-          </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <Card title="Ringkasan Pencucian">
+            <DonutChart
+              segments={series.map((s, i) => ({
+                label: s.name,
+                value: chart.values?.[i] ?? 0,
+                color: s.color,
+              }))}
+              centerLabel="Total"
+              centerValue={chart.total ?? 0}
+            />
+          </Card>
+          <Card title="Tren Bulanan">
+            <BarTrend
+              labels={monthLabels}
+              series={series.map((s) => ({
+                dataKey: s.key,
+                name: s.name,
+                color: s.color,
+                data: monthLabels.map((m) => Number((chart[s.key] ?? []).find((r: any) => r.month === m)?.total || 0)),
+              }))}
+            />
+          </Card>
+        </div>
+        <Card
+          title="Rekapan Laundry"
+          actions={<ExportBtn busy={isExporting === 'laundry'} label="Excel (4 Sheet)" onClick={() => void doExport('laundry', { from: filterFrom, to: filterTo })} />}
+        >
+          {laundry.rekapan?.length ? (
+            <RecordTable
+              rows={laundry.rekapan}
+              numbering
+              searchPlaceholder="Cari petugas / ruangan / kategori..."
+              columns={[
+                { key: 'officer', header: 'Nama Petugas' },
+                { key: 'count', header: 'Jumlah Item', align: 'center', render: (r) => <span className="tabular-nums">{r.count ?? 0}</span> },
+                { key: 'weight', header: 'Berat (kg)', align: 'right', render: (r) => <span className="tabular-nums">{r.weight ?? 0}</span> },
+                {
+                  key: 'danger',
+                  header: 'Kategori',
+                  render: (r) => (
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium ${
+                        String(r.danger).toLowerCase().includes('infeksi') ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {r.danger || '-'}
+                    </span>
+                  ),
+                },
+                { key: 'room', header: 'Ruangan Tujuan' },
+                { key: 'laundry_at', header: 'Tanggal', render: (r) => dateDMY(r.laundry_at) },
+                { key: 'laundry_at', header: 'Jam', render: (r) => jam(r) },
+              ]}
+            />
+          ) : (
+            <EmptyState title="Belum ada rekapan laundry" />
+          )}
         </Card>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <Card title="Masuk Laundry Kotor">
             {laundry.in?.length ? (
-              <TableShell headers={['Tag ID', 'Nama', 'Tanggal']}>
-                {slice(laundry.in, 'laundry-in').map((r: any, i: number) => (
-                  <tr key={i}>
-                    <td className="table-cell font-mono text-xs">{r.itemtagid_id || '-'}</td>
-                    <td className="table-cell">{r.readable || '-'}</td>
-                    <td className="table-cell">{r.created_at ? formatDateTime(r.created_at) : '-'}</td>
-                  </tr>
-                ))}
-              </TableShell>
+              <RecordTable rows={laundry.in} numbering searchPlaceholder="Cari tag / barang..." columns={tagColumns('Ruang Asal')} />
             ) : (
               <EmptyState title="Belum ada data" />
             )}
-            <PagedTable
-              page={page['laundry-in'] || 1}
-              pageCount={pageCount(laundry.in)}
-              total={laundry.in?.length ?? 0}
-              onPage={(p) => setPage((prev) => ({ ...prev, ['laundry-in']: p }))}
-            />
           </Card>
           <Card title="Kirim ke Sitanala">
             {laundry.sitanala?.length ? (
-              <TableShell headers={['Tag ID', 'Nama', 'Tanggal']}>
-                {slice(laundry.sitanala, 'laundry-sitanala').map((r: any, i: number) => (
-                  <tr key={i}>
-                    <td className="table-cell font-mono text-xs">{r.itemtagid_id || '-'}</td>
-                    <td className="table-cell">{r.readable || '-'}</td>
-                    <td className="table-cell">{r.created_at ? formatDateTime(r.created_at) : '-'}</td>
-                  </tr>
-                ))}
-              </TableShell>
+              <RecordTable rows={laundry.sitanala} numbering searchPlaceholder="Cari tag / barang..." columns={tagColumns('Asal')} />
             ) : (
               <EmptyState title="Belum ada data" />
             )}
-            <PagedTable
-              page={page['laundry-sitanala'] || 1}
-              pageCount={pageCount(laundry.sitanala)}
-              total={laundry.sitanala?.length ?? 0}
-              onPage={(p) => setPage((prev) => ({ ...prev, ['laundry-sitanala']: p }))}
-            />
           </Card>
           <Card title="Masuk Laundry Bersih">
             {laundry.bersih?.length ? (
-              <TableShell headers={['Tag ID', 'Nama', 'Tanggal']}>
-                {slice(laundry.bersih, 'laundry-bersih').map((r: any, i: number) => (
-                  <tr key={i}>
-                    <td className="table-cell font-mono text-xs">{r.itemtagid_id || '-'}</td>
-                    <td className="table-cell">{r.readable || '-'}</td>
-                    <td className="table-cell">{r.created_at ? formatDateTime(r.created_at) : '-'}</td>
-                  </tr>
-                ))}
-              </TableShell>
+              <RecordTable rows={laundry.bersih} numbering searchPlaceholder="Cari tag / barang..." columns={tagColumns('Asal')} />
             ) : (
               <EmptyState title="Belum ada data" />
             )}
-            <PagedTable
-              page={page['laundry-bersih'] || 1}
-              pageCount={pageCount(laundry.bersih)}
-              total={laundry.bersih?.length ?? 0}
-              onPage={(p) => setPage((prev) => ({ ...prev, ['laundry-bersih']: p }))}
-            />
           </Card>
         </div>
       </div>
@@ -492,58 +672,63 @@ export default function RecordPage() {
 
   const renderPemusnahan = () => {
     if (!pemusnahan) return loading ? <Spinner /> : <EmptyState title="Tidak ada data" />
+    const chart = pemusnahan.chart ?? {}
+    const rekapRows = chart.rekapan ?? []
+    const tagRows = chart.tag ?? []
+    const monthKeys = new Set<string>()
+    ;[...rekapRows, ...tagRows].forEach((r: any) => monthKeys.add(String(r.month)))
+    const monthLabels = Array.from(monthKeys).sort()
     return (
       <div className="space-y-5">
-        <Card title="Ringkasan Pemusnahan">
-          <div className="grid grid-cols-3 gap-3">
-            <MiniStat label="Rekapan" value={pemusnahan.chart?.values?.[0] ?? 0} />
-            <MiniStat label="Tag Dimusnahkan" value={pemusnahan.chart?.values?.[1] ?? 0} />
-            <MiniStat label="Total" value={pemusnahan.chart?.total ?? 0} highlighted />
-          </div>
-        </Card>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <Card title="Rekapan Pemusnahan">
-            {pemusnahan.rekapan?.length ? (
-              <TableShell headers={['Petugas', 'Jumlah', 'Alasan', 'Tanggal']}>
-                {slice(pemusnahan.rekapan, 'pemusnahan-rekapan').map((r: any, i: number) => (
-                  <tr key={i}>
-                    <td className="table-cell">{r.officer || '-'}</td>
-                    <td className="table-cell text-center tabular-nums">{r.count ?? 0}</td>
-                    <td className="table-cell">{r.reason || '-'}</td>
-                    <td className="table-cell">{r.pemusnahan_at ? formatDateTime(r.pemusnahan_at) : '-'}</td>
-                  </tr>
-                ))}
-              </TableShell>
+          <Card title="Ringkasan Pemusnahan">
+            <DonutChart
+              segments={[
+                { label: 'Rekapan', value: chart.values?.[0] ?? 0, color: '#dc3545' },
+                { label: 'Tag Dimusnahkan', value: chart.values?.[1] ?? 0, color: '#64748b' },
+              ]}
+              centerLabel="Total"
+              centerValue={chart.total ?? 0}
+            />
+          </Card>
+          <Card title="Tren Bulanan">
+            <BarTrend
+              labels={monthLabels}
+              series={[
+                { dataKey: 'rekap', name: 'Rekapan', color: '#dc3545', data: monthLabels.map((m) => Number(rekapRows.find((r: any) => r.month === m)?.total || 0)) },
+                { dataKey: 'tag', name: 'Tag Dimusnahkan', color: '#64748b', data: monthLabels.map((m) => Number(tagRows.find((r: any) => r.month === m)?.total || 0)) },
+              ]}
+            />
+          </Card>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <Card
+            title="Rekapan Pemusnahan"
+            actions={<ExportBtn busy={isExporting === 'pemusnahan'} label="Excel (2 Sheet)" onClick={() => void doExport('pemusnahan', { from: filterFrom, to: filterTo })} />}
+          >
+            {pemusnahan?.rekapan?.length ? (
+              <RecordTable
+                rows={pemusnahan.rekapan}
+                numbering
+                searchPlaceholder="Cari petugas / alasan..."
+                columns={[
+                  { key: 'officer', header: 'Nama Petugas' },
+                  { key: 'count', header: 'Jumlah Item', align: 'center', render: (r) => <span className="tabular-nums">{r.count ?? 0}</span> },
+                  { key: 'reason', header: 'Alasan' },
+                  { key: 'pemusnahan_at', header: 'Tanggal', render: (r) => dateDMY(r.pemusnahan_at) },
+                  { key: 'pemusnahan_at', header: 'Jam', render: (r) => jam(r) },
+                ]}
+              />
             ) : (
               <EmptyState title="Belum ada rekapan" />
             )}
-            <PagedTable
-              page={page['pemusnahan-rekapan'] || 1}
-              pageCount={pageCount(pemusnahan.rekapan)}
-              total={pemusnahan.rekapan?.length ?? 0}
-              onPage={(p) => setPage((prev) => ({ ...prev, ['pemusnahan-rekapan']: p }))}
-            />
           </Card>
           <Card title="Tag Dimusnahkan">
-            {pemusnahan.tags?.length ? (
-              <TableShell headers={['Tag ID', 'Nama Barang', 'Tanggal']}>
-                {slice(pemusnahan.tags, 'pemusnahan-tags').map((r: any, i: number) => (
-                  <tr key={i}>
-                    <td className="table-cell font-mono text-xs">{r.itemtagid_id || '-'}</td>
-                    <td className="table-cell">{r.readable || '-'}</td>
-                    <td className="table-cell">{r.created_at ? formatDateTime(r.created_at) : '-'}</td>
-                  </tr>
-                ))}
-              </TableShell>
+            {pemusnahan?.tags?.length ? (
+              <RecordTable rows={pemusnahan.tags} numbering searchPlaceholder="Cari tag / barang..." columns={tagColumns('Ruang Terakhir')} />
             ) : (
               <EmptyState title="Belum ada tag" />
             )}
-            <PagedTable
-              page={page['pemusnahan-tags'] || 1}
-              pageCount={pageCount(pemusnahan.tags)}
-              total={pemusnahan.tags?.length ?? 0}
-              onPage={(p) => setPage((prev) => ({ ...prev, ['pemusnahan-tags']: p }))}
-            />
           </Card>
         </div>
       </div>
@@ -555,17 +740,10 @@ export default function RecordPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Record / Laporan</h1>
-          <p className="text-sm text-gray-500 mt-1">Rekaman barang, ruangan, penyimpanan, pencucian, dan pemusnahan.</p>
+          <p className="text-sm text-gray-500 mt-1">Rekaman barang, ruangan, penyimpanan, pencucian, pemusnahan, dan perbandingan kirim vs kembali.</p>
         </div>
-        <button onClick={() => window.print()} className="btn-primary">
-          <svg
-            className="w-4 h-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-            aria-hidden="true"
-          >
+        <button onClick={() => window.print()} className="btn-primary print:hidden">
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
             <path
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -579,7 +757,7 @@ export default function RecordPage() {
       <div id="print-area">
         <div className="hidden print:block mb-4 text-center">
           <p className="text-sm font-semibold text-gray-800">RSJPD Harapan Kita — Laporan {tabLabel}</p>
-          <p className="text-xs text-gray-500">Periode: {filterFrom} s.d. {filterTo}</p>
+          {needsDateFilter && <p className="text-xs text-gray-500">Periode: {filterFrom} s.d. {filterTo}</p>}
         </div>
 
         <div className="print:hidden space-y-4">
@@ -619,7 +797,49 @@ export default function RecordPage() {
         {tab === 'penyimpanan' && renderStorage()}
         {tab === 'pencucian' && renderLaundry()}
         {tab === 'pemusnahan' && renderPemusnahan()}
+        {tab === 'compare' && <CompareView />}
       </div>
+
+      <Modal open={tagsModal != null} onClose={() => setTagsModal(null)} title={tagsModal?.item?.readable || 'Daftar Tag'} width="max-w-2xl">
+        {!tagsModal?.tags ? (
+          <div className="flex justify-center py-10">
+            <Spinner size={24} />
+          </div>
+        ) : tagsModal.tags.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm compact-table">
+              <thead>
+                <tr className="border-b border-gray-100">
+                  <th className="table-header w-8 text-gray-400">No</th>
+                  <th className="table-header">Tag ID</th>
+                  <th className="table-header">No. Item</th>
+                  <th className="table-header">Status</th>
+                  <th className="table-header">Ruangan</th>
+                  <th className="table-header text-center">Cuci</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {tagsModal.tags.map((t: any, i: number) => (
+                  <tr key={t.tag_id + i}>
+                    <td className="table-cell text-gray-400 tabular-nums text-xs">{i + 1}</td>
+                    <td className="table-cell font-mono text-xs">{t.tag_id || '-'}</td>
+                    <td className="table-cell text-xs">{t.number || '-'}</td>
+                    <td className="table-cell text-xs">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700">
+                        {t.status_name || '-'}
+                      </span>
+                    </td>
+                    <td className="table-cell text-xs">{t.room_name || '-'}</td>
+                    <td className="table-cell text-center text-xs tabular-nums">{t.washing ?? 0}x</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState title="Tidak ada tag untuk barang ini" />
+        )}
+      </Modal>
     </div>
   )
 }

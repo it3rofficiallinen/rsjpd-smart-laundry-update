@@ -1,71 +1,107 @@
-import { useState, useEffect, useRef, useCallback, ReactNode } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, ReactNode } from 'react'
 import { TagEvent } from '../../types/ipc'
-import { ScannedTag } from '../../types'
+import type { TagRow } from '../../types'
 import RfidReaderService from '../../services/rfid'
 import { checkTags } from '../../services/rfidData'
 import { Spinner } from '../ui/badges'
 import { toast } from '../ui/toast'
+import { useScanDraft } from '../../store/scanDraft'
 
 export type ScanMode = 'EPC' | 'TID' | 'FastID' | 'Mix'
 
-export interface TagRow {
-  epc: string
-  number?: string
-  item_name?: string
-  part?: string
-  size?: string
-  room_name?: string
-  status?: string
-  status_code?: string
-  status_readable?: string
-  washing?: number
-  antenna?: number
-  rssi?: number
-  registered?: boolean
-}
+export type { TagRow } from '../../types'
 
 const SCAN_MODES: ScanMode[] = ['EPC', 'TID', 'FastID', 'Mix']
 
 interface ScannerPanelProps {
   onTagsChange?: (tags: TagRow[]) => void
+  onSelectionChange?: (selectedRows: TagRow[]) => void
   actionButtons?: (selectedRows: TagRow[], allRows: TagRow[]) => ReactNode
   filters?: ReactNode
+  initialRows?: TagRow[]
 }
 
-export default function ScannerPanel({ onTagsChange, actionButtons, filters }: ScannerPanelProps) {
+export default function ScannerPanel({
+  onTagsChange,
+  onSelectionChange,
+  actionButtons,
+  filters,
+  initialRows,
+}: ScannerPanelProps) {
   const [mode, setMode] = useState<ScanMode>('EPC')
   const [scanning, setScanning] = useState(false)
   const [connected, setConnected] = useState(false)
-  const [rows, setRows] = useState<TagRow[]>([])
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [counter, setCounter] = useState(0)
   const [filter, setFilter] = useState<'all' | 'registered' | 'unregistered'>('all')
   const [roomFilter, setRoomFilter] = useState('all')
   const [manualEpc, setManualEpc] = useState('')
   const [checking, setChecking] = useState(false)
   const [readerBusy, setReaderBusy] = useState(false)
 
-  const epcSetRef = useRef<Set<string>>(new Set())
+  const rows = useScanDraft((s) => s.rows)
+  const selectedEpc = useScanDraft((s) => s.selectedEpc)
+  const addScannedTags = useScanDraft((s) => s.addScannedTags)
+  const seedRows = useScanDraft((s) => s.seedRows)
+  const applyCheckResult = useScanDraft((s) => s.applyCheckResult)
+  const toggleSelected = useScanDraft((s) => s.toggleSelected)
+  const setSelectedEpc = useScanDraft((s) => s.setSelectedEpc)
+  const removeTags = useScanDraft((s) => s.removeTags)
+  const resetScan = useScanDraft((s) => s.resetScan)
+
+  const selected = useMemo(() => new Set(selectedEpc), [selectedEpc])
+  const counter = rows.length
+
   const checkTimerRef = useRef<any>(null)
   const pendingRef = useRef<string[]>([])
+  const rowsRef = useRef<TagRow[]>(rows)
+  rowsRef.current = rows
+  const seededRef = useRef<string[]>([])
+
+  // Seed rows from database when initialRows provided (e.g. Laundry pages).
+  // Data pre-loaded agar halaman tidak kosong; dibersihkan saat unmount.
+  useEffect(() => {
+    const initial = initialRows || []
+    const desired = new Set(initial.map((r) => r.epc.toUpperCase()))
+    const known = new Set(rowsRef.current.map((r) => r.epc.toUpperCase()))
+    const toAdd = initial.filter((r) => r.epc && !known.has(r.epc.toUpperCase()))
+    const toRemove = seededRef.current.filter((e) => !desired.has(e))
+    const freshSeeds = toAdd.map((r) => r.epc.toUpperCase())
+    seededRef.current = Array.from(new Set([...seededRef.current.filter((e) => desired.has(e)), ...freshSeeds]))
+    if (toRemove.length > 0) {
+      pendingRef.current = pendingRef.current.filter((e) => !toRemove.includes(e))
+      removeTags(toRemove)
+    }
+    if (toAdd.length > 0) {
+      seedRows(toAdd)
+      pendingRef.current = pendingRef.current.filter((e) => !seededRef.current.includes(e))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialRows])
+
+  // Bersihkan row hasil pre-load saat halaman ditinggalkan
+  useEffect(() => {
+    return () => {
+      if (seededRef.current.length > 0) {
+        removeTags(seededRef.current)
+        seededRef.current = []
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Wire reader events
   useEffect(() => {
     const offTag = RfidReaderService.onTag((tag: TagEvent) => {
       const epc = tag.epc
-      if (!epc || epcSetRef.current.has(epc)) return
-      epcSetRef.current.add(epc)
+      if (!epc) return
+      if (rowsRef.current.some((r) => r.epc.toUpperCase() === epc.toUpperCase())) return
       pendingRef.current.push(epc)
-      setCounter(epcSetRef.current.size)
-      setSelected((prev) => new Set(prev).add(epc))
-      setRows((prev) => [
+      addScannedTags([
         {
           epc,
           antenna: tag.antenna,
           rssi: tag.rssi,
           registered: undefined,
         },
-        ...prev,
       ])
     })
     const offConn = RfidReaderService.onConnection((info: any) => {
@@ -76,64 +112,71 @@ export default function ScannerPanel({ onTagsChange, actionButtons, filters }: S
       offTag()
       offConn()
     }
-  }, [])
+  }, [addScannedTags])
 
   const checkNow = useCallback(async () => {
     if (pendingRef.current.length === 0) return
     setChecking(true)
     const batch = [...pendingRef.current]
     pendingRef.current = []
-    const batchSet = new Set(batch.map((e) => e.toUpperCase()))
     try {
       const res = await checkTags(batch)
       if (res.ok && res.data) {
-        const regMap = new Map((res.data.registered || []).map((r) => [r.tag_id.toUpperCase(), r]))
-        setRows((prev) =>
-          prev.map((row) => {
-            // Hanya proses EPC yang ada di batch ini; jangan timpa status EPC lain
-            if (!batchSet.has(row.epc.toUpperCase())) return row
-            const reg = regMap.get(row.epc.toUpperCase())
-            if (reg) {
-              return {
-                ...row,
-                registered: true,
-                item_name: reg.item_name,
-                part: reg.part,
-                size: reg.size,
-                number: reg.number,
-                status_code: reg.statusItem_id,
-                room_name: reg.room_name,
-                washing: reg.washing,
-              }
-            }
-            return { ...row, registered: false }
-          }),
-        )
+        const patches: Record<string, Partial<TagRow>> = {}
+        for (const r of res.data.registered || []) {
+          patches[r.tag_id.toUpperCase()] = {
+            registered: true,
+            item_name: r.item_name,
+            part: r.part,
+            size: r.size,
+            number: r.number,
+            status_code: r.statusItem_id,
+            room_name: r.room_name,
+            washing: r.washing,
+          }
+        }
+        const unreg = batch.filter((e) => !patches[e.toUpperCase()])
+        applyCheckResult(patches, unreg)
       } else {
-        setRows((prev) =>
-          prev.map((row) =>
-            batchSet.has(row.epc.toUpperCase())
-              ? { ...row, registered: false }
-              : row,
-          ),
-        )
+        applyCheckResult({}, batch)
       }
     } finally {
       setChecking(false)
     }
-  }, [])
+  }, [applyCheckResult])
 
   useEffect(() => {
     checkTimerRef.current = setInterval(() => checkNow(), 1200)
     return () => clearInterval(checkTimerRef.current)
   }, [checkNow])
 
+  // Re-check any draft tags that never got a registered status (e.g. navigated
+  // away before the previous check finished).
+  useEffect(() => {
+    const unresolved = rowsRef.current
+      .filter((r) => r.registered === undefined)
+      .map((r) => r.epc)
+    if (unresolved.length > 0) {
+      pendingRef.current = pendingRef.current.concat(unresolved)
+      checkNow()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   // Notify parent on rows change
   useEffect(() => {
     onTagsChange?.(rows)
-  }, [rows])
+  }, [rows, onTagsChange])
+
+  // Notify parent on selection change
+  useEffect(() => {
+    onSelectionChange?.(rows.filter((r) => selected.has(r.epc)))
+  }, [rows, selectedEpc, selected, onSelectionChange])
 
   const startScan = async () => {
+    resetScan()
+    pendingRef.current = []
+    rowsRef.current = []
     setScanning(true)
     const res = await RfidReaderService.startScan()
     if (!res.ok) {
@@ -163,23 +206,16 @@ export default function ScannerPanel({ onTagsChange, actionButtons, filters }: S
         skipped++
         continue
       }
-      if (epcSetRef.current.has(epc)) {
+      if (rowsRef.current.some((r) => r.epc.toUpperCase() === epc)) {
         skipped++
         continue
       }
-      epcSetRef.current.add(epc)
       pendingRef.current.push(epc)
       addedEpcs.push(epc)
       added++
     }
     if (addedEpcs.length > 0) {
-      setCounter(epcSetRef.current.size)
-      setSelected((prev) => {
-        const next = new Set(prev)
-        addedEpcs.forEach((e) => next.add(e))
-        return next
-      })
-      setRows((prev) => [...addedEpcs.map((epc) => ({ epc, registered: undefined })), ...prev])
+      addScannedTags(addedEpcs.map((epc) => ({ epc, registered: undefined })))
     }
     setManualEpc('')
     if (added === 0) toast.info('Semua EPC sudah ter-scan atau tidak valid')
@@ -190,28 +226,20 @@ export default function ScannerPanel({ onTagsChange, actionButtons, filters }: S
     const targets = [...selected]
     if (targets.length === 0) return toast.info('Tidak ada tag terpilih')
 
-    targets.forEach((epc) => epcSetRef.current.delete(epc))
     pendingRef.current = pendingRef.current.filter((epc) => !targets.includes(epc))
-    setRows((prev) => prev.filter((r) => !targets.includes(r.epc)))
-    setSelected(new Set())
-    setCounter(epcSetRef.current.size)
+    removeTags(targets)
   }
 
   const toggleSelect = (epc: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(epc)) next.delete(epc)
-      else next.add(epc)
-      return next
-    })
+    toggleSelected(epc)
   }
 
   const toggleAll = () => {
     const visible = visibleRows
     if (visible.length > 0 && visible.every((r) => selected.has(r.epc))) {
-      setSelected(new Set([...selected].filter((e) => !visible.some((r) => r.epc === e))))
+      setSelectedEpc([...selected].filter((e) => !visible.some((r) => r.epc === e)))
     } else {
-      setSelected(new Set([...selected, ...visible.map((r) => r.epc)]))
+      setSelectedEpc([...selected, ...visible.map((r) => r.epc)])
     }
   }
 

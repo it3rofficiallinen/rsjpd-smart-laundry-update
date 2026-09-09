@@ -11,6 +11,8 @@ import StatusDetailPage from './pages/StatusDetailPage'
 import RoomDetailPage from './pages/RoomDetailPage'
 import TagLookupPage from './pages/TagLookupPage'
 import RecordPage from './pages/RecordPage'
+import KirimKembaliPage from './pages/KirimKembaliPage'
+import ActivityPage from './pages/ActivityPage'
 import { useAuth } from './store/auth'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -42,6 +44,8 @@ export default function App() {
         <Route path="rooms/:roomId" element={<RoomDetailPage />} />
         <Route path="tag-lookup" element={<TagLookupPage />} />
         <Route path="record" element={<RecordPage />} />
+        <Route path="kirim-kembali" element={<KirimKembaliPage />} />
+        <Route path="activity" element={<ActivityPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

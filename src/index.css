@@ -80,6 +80,14 @@
     @apply px-4 py-3 text-sm text-gray-700 whitespace-nowrap;
   }
 
+  .compact-table .table-header {
+    @apply px-2 py-1.5 text-[11px] bg-gray-50;
+  }
+
+  .compact-table .table-cell {
+    @apply px-2 py-1 text-xs text-gray-700;
+  }
+
   .status-badge {
     @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium;
   }
@@ -100,6 +108,10 @@
     left: 0;
     top: 0;
     width: 100%;
+  }
+
+  body.print-single-room #print-area .compare-node:not(.print-target) {
+    display: none !important;
   }
 
   @page {

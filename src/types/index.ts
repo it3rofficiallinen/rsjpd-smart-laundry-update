@@ -1,3 +1,19 @@
+export interface TagRow {
+  epc: string
+  number?: string
+  item_name?: string
+  part?: string
+  size?: string
+  room_name?: string
+  status?: string
+  status_code?: string
+  status_readable?: string
+  washing?: number
+  antenna?: number
+  rssi?: number
+  registered?: boolean
+}
+
 export interface UserModel {
   id_user: number
   email: string

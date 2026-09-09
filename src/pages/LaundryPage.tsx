@@ -1,7 +1,6 @@
 import { useMemo, useState, useEffect } from 'react'
 import { useParams } from 'react-router-dom'
 import ScannerPanel, { TagRow } from '../components/scanner/ScannerPanel'
-import { Modal } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import {
   doLaundryIn,
@@ -41,28 +40,63 @@ const MODES: Record<string, { label: string; desc: string; color: string }> = {
   },
 }
 
+const EXCLUDED_ROOM_KEYWORDS = [
+  'gudang pusat',
+  'pemusnahan',
+  'lemari penyimpanan',
+  'laundry bersih',
+  'laundry kotor',
+  'pencucian',
+  'sitanala',
+]
+
+function isExcludedRoom(name: string): boolean {
+  const n = (name || '').toLowerCase()
+  return EXCLUDED_ROOM_KEYWORDS.some((k) => n === k || n.includes(k))
+}
+
+function todayISO(date?: Date): string {
+  const d = date || new Date()
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
 export default function LaundryPage() {
   const { mode } = useParams()
   const [tags, setTags] = useState<TagRow[]>([])
+  const [selectedTags, setSelectedTags] = useState<TagRow[]>([])
+  const [showOfficer, setShowOfficer] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [showForm, setShowForm] = useState(false)
   const [roomId, setRoomId] = useState('')
+  const [roomQuery, setRoomQuery] = useState('')
   const [officer, setOfficer] = useState('')
-  const [date, setDate] = useState('')
+  const [date, setDate] = useState(todayISO())
   const [weight, setWeight] = useState('0')
   const [danger, setDanger] = useState('Infeksius')
   const [reason, setReason] = useState('')
   const [rooms, setRooms] = useState<{ id_room: number; room: string }[]>([])
   const { user } = useAuth()
 
+  const meta = MODES[mode || 'kotor'] || MODES.kotor
+  const needsForm = mode === 'kotor' || mode === 'ruangan'
+
+  // Reset form + muat ruangan tujuan utk mode ruangan
   useEffect(() => {
-    setDate(todayISO())
     setOfficer(user?.name || '')
-  }, [user])
+    setDate(todayISO())
+    setWeight('0')
+    setReason('')
+    setRoomId('')
+    if (mode === 'ruangan') {
+      getRooms().then((res) => {
+        if (res.ok) setRooms(Array.isArray(res.data) ? res.data : [])
+      })
+    }
+  }, [mode, user])
 
-  const todayISO = () => new Date().toISOString().slice(0, 10)
-
-  const validTags = useMemo(() => tags.filter((t) => t.registered !== false), [tags])
+  const validTags = useMemo(() => selectedTags.filter((t) => t.registered !== false), [selectedTags])
   const allGDorLB = useMemo(
     () => validTags.length > 0 && validTags.every((t) => t.status_code === 'GD' || t.status_code === 'LB'),
     [validTags],
@@ -76,24 +110,25 @@ export default function LaundryPage() {
     return Object.entries(map).sort((a, b) => b[1] - a[1])
   }, [validTags])
   const roomCount = roomSummary.length
+  const validCount = validTags.length
 
-  const meta = MODES[mode || 'kotor'] || MODES.kotor
-  const validCount = tags.filter((t) => t.registered !== false).length
+  const destinationRooms = rooms.filter((r) => !isExcludedRoom(r.room))
+  const filteredDestinationRooms = roomQuery
+    ? destinationRooms.filter((r) => r.room.toLowerCase().includes(roomQuery.trim().toLowerCase()))
+    : destinationRooms
 
-  // Only kotor & ruangan need an extra form; simpel action for others
-  const needsForm = mode === 'kotor' || mode === 'ruangan'
-
-  const openForm = async () => {
-    setShowForm(true)
-    if (rooms.length === 0) {
-      const res = await getRooms()
-      if (res.ok) setRooms(Array.isArray(res.data) ? res.data : [])
-    }
-  }
+  // Form baru dianggap lengkap & tombol bisa diklik
+  const formValid =
+    mode === 'kotor'
+      ? (Number(weight) || 0) > 0 && (officer || '').trim() !== ''
+      : mode === 'ruangan'
+        ? roomId !== '' && (officer || '').trim() !== ''
+        : true
 
   const execute = async () => {
-    const selected = tags.filter((t) => t.registered !== false).map((t) => t.epc)
+    const selected = validTags.map((t) => t.epc)
     if (selected.length === 0) return toast.warning('Tidak ada tag yang valid')
+    if (!formValid) return toast.warning('Lengkapi form terlebih dahulu')
     setBusy(true)
     try {
       let res: any = null
@@ -106,7 +141,6 @@ export default function LaundryPage() {
           date: date || undefined,
         })
       } else if (mode === 'ruangan') {
-        if (!roomId) return toast.warning('Pilih ruangan tujuan')
         res = await doStorageOut(selected, {
           room_id: Number(roomId),
           officer: officer || user?.name || '',
@@ -121,12 +155,9 @@ export default function LaundryPage() {
       }
       if (res?.ok) {
         toast.success(res.data?.message || 'Berhasil')
-        setShowForm(false)
-        setRoomId('')
-        setOfficer('')
-        setDate('')
-        setWeight('')
+        setWeight('0')
         setReason('')
+        setRoomId('')
       } else {
         toast.error(res?.message || 'Gagal')
       }
@@ -150,54 +181,22 @@ export default function LaundryPage() {
         </span>
       </div>
 
-      <ScannerPanel
-        onTagsChange={setTags}
-        actionButtons={(selectedRows, allRows) => {
-          const unregSelected = selectedRows.filter((r) => r.registered === false).length
-          const canAct = selectedRows.length > 0 && unregSelected === 0
-          const label = canAct && validCount > 0 ? `${meta.label} (${validCount})` : meta.label
-          return (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-gray-400 tabular-nums">
-                {validCount} / {allRows.length} valid
-              </span>
-              {unregSelected > 0 && (
-                <span className="text-xs text-amber-600 font-medium rounded-lg bg-amber-50 px-2.5 py-1">
-                  Daftarkan tag terlebih dahulu sebelum proses
-                </span>
-              )}
-              {needsForm ? (
-                <button
-                  onClick={openForm}
-                  disabled={!canAct || busy}
-                  className="btn !py-2 !px-5 text-xs text-white font-semibold uppercase tracking-wide"
-                  style={{ backgroundColor: meta.color }}
-                >
-                  {label}
-                </button>
-              ) : (
-                <button
-                  onClick={execute}
-                  disabled={!canAct || busy}
-                  className="btn !py-2 !px-5 text-xs text-white font-semibold uppercase tracking-wide"
-                  style={{ backgroundColor: meta.color }}
-                >
-                  {busy ? 'Memproses...' : label}
-                </button>
-              )}
-            </div>
-          )
-        }}
-      />
-
-      <Modal open={showForm} onClose={() => setShowForm(false)} title={meta.label}>
-        <div className="space-y-4">
+      {needsForm && (
+        <div className="card p-4 space-y-4">
           {mode === 'kotor' && (
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="label">Berat (kg)</label>
-                  <input type="number" min="0" step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)} className="input" placeholder="0" />
+                  <label className="label">Berat (kg) *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={weight}
+                    onChange={(e) => setWeight(e.target.value)}
+                    className="input"
+                    placeholder="0"
+                  />
                 </div>
                 <div>
                   <label className="label">Jenis</label>
@@ -209,8 +208,19 @@ export default function LaundryPage() {
                 </div>
               </div>
               <div>
-                <label className="label">Petugas</label>
-                <input value={officer} onChange={(e) => setOfficer(e.target.value)} className="input" placeholder="Nama petugas" />
+                <button
+                  type="button"
+                  onClick={() => setShowOfficer((v) => !v)}
+                  className="w-full flex items-center justify-between py-1 text-left"
+                >
+                  <label className="label">Petugas *</label>
+                  <span className="text-xs text-gray-400 font-medium uppercase tracking-wide">
+                    {showOfficer ? 'Tutup ▲' : 'Buka ▼'}
+                  </span>
+                </button>
+                {showOfficer && (
+                  <input value={officer} onChange={(e) => setOfficer(e.target.value)} className="input" placeholder="Nama petugas" />
+                )}
               </div>
               {allGDorLB && (
                 <div>
@@ -224,19 +234,71 @@ export default function LaundryPage() {
           {mode === 'ruangan' && (
             <>
               <div>
-                <label className="label">Ruangan Tujuan</label>
-                <select value={roomId} onChange={(e) => setRoomId(e.target.value)} className="input">
-                  <option value="">Pilih ruangan...</option>
-                  {rooms.map((r) => (
-                    <option key={r.id_room} value={r.id_room}>
-                      {r.room}
-                    </option>
-                  ))}
-                </select>
+                <label className="label">Ruangan Tujuan *</label>
+                {destinationRooms.length === 0 ? (
+                  <div className="input">Tidak ada ruangan tujuan</div>
+                ) : (
+                  <div className="relative">
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={
+                          roomId
+                            ? destinationRooms.find((r) => r.id_room === Number(roomId))?.room || roomId
+                            : roomQuery
+                        }
+                        onChange={(e) => {
+                          setRoomQuery(e.target.value)
+                          setRoomId('')
+                        }}
+                        placeholder="Cari / pilih ruangan tujuan..."
+                        className="input pr-9"
+                      />
+                      <svg
+                        className="absolute right-3 top-2.5 w-4 h-4 text-gray-400 pointer-events-none"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </div>
+                    <div className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-menu overflow-hidden">
+                      <div className="max-h-48 overflow-y-auto">
+                        {filteredDestinationRooms.map((r) => (
+                          <button
+                            key={r.id_room}
+                            type="button"
+                            onClick={() => {
+                              setRoomId(String(r.id_room))
+                              setRoomQuery(r.room)
+                            }}
+                            className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-emerald-50/60 transition-colors"
+                          >
+                            {r.room}
+                          </button>
+                        ))}
+                      </div>
+                      {filteredDestinationRooms.length === 0 && (
+                        <p className="text-xs text-gray-400 px-3 py-2">Tidak ditemukan</p>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
               <div>
-                <label className="label">Petugas</label>
-                <input value={officer} onChange={(e) => setOfficer(e.target.value)} className="input" placeholder="Nama petugas" />
+                <button
+                  type="button"
+                  onClick={() => setShowOfficer((v) => !v)}
+                  className="w-full flex items-center justify-between py-1 text-left"
+                >
+                  <label className="label">Petugas *</label>
+                  <span className="text-xs text-gray-400 font-medium uppercase tracking-wide">
+                    {showOfficer ? 'Tutup ▲' : 'Buka ▼'}
+                  </span>
+                </button>
+                {showOfficer && (
+                  <input value={officer} onChange={(e) => setOfficer(e.target.value)} className="input" placeholder="Nama petugas" />
+                )}
               </div>
             </>
           )}
@@ -246,13 +308,11 @@ export default function LaundryPage() {
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" />
           </div>
 
-          <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-            <p className="text-[11px] uppercase tracking-wide font-semibold text-gray-400 mb-2">
-              Ruang Asal ({roomCount})
-            </p>
-            {roomSummary.length === 0 ? (
-              <p className="text-sm text-gray-400">Tidak ada tag valid</p>
-            ) : (
+          {validTags.length > 0 && (
+            <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
+              <p className="text-[11px] uppercase tracking-wide font-semibold text-gray-400 mb-2">
+                Ruang Asal ({roomCount})
+              </p>
               <div className="space-y-1 max-h-32 overflow-y-auto">
                 {roomSummary.map(([room, n], i) => (
                   <div key={i} className="flex items-center justify-between text-sm">
@@ -261,23 +321,51 @@ export default function LaundryPage() {
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
-          <p className="text-sm text-gray-500">
-            Akan diproses <span className="font-semibold text-gray-800">{validCount}</span> tag.
-          </p>
-
-          <div className="flex gap-3 pt-2">
-            <button onClick={() => setShowForm(false)} className="btn-secondary flex-1">
-              Batal
-            </button>
-            <button onClick={execute} disabled={busy} className="btn flex-1 text-white font-medium" style={{ backgroundColor: meta.color }}>
-              {busy ? 'Memproses...' : 'Konfirmasi'}
-            </button>
-          </div>
+          <button
+            onClick={execute}
+            disabled={!formValid || validCount === 0 || busy}
+            className="btn w-full !py-2.5 text-white font-semibold uppercase tracking-wide"
+            style={{ backgroundColor: meta.color, opacity: formValid && validCount > 0 && !busy ? 1 : 0.55 }}
+          >
+            {busy ? 'Memproses...' : `Konfirmasi ${meta.label}${validCount > 0 ? ` (${validCount})` : ''}`}
+          </button>
+          {validCount === 0 && <p className="text-xs text-gray-400">Pilih minimal satu tag terlebih dahulu.</p>}
         </div>
-      </Modal>
+      )}
+
+      <ScannerPanel
+        onTagsChange={setTags}
+        onSelectionChange={setSelectedTags}
+        actionButtons={(selectedRows, allRows) => {
+          const unregSelected = selectedRows.filter((r) => r.registered === false).length
+          const canAct = selectedRows.length > 0 && unregSelected === 0
+          return (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-gray-400 tabular-nums">
+                {validCount} / {allRows.length} valid
+              </span>
+              {unregSelected > 0 && (
+                <span className="text-xs text-amber-600 font-medium rounded-lg bg-amber-50 px-2.5 py-1">
+                  Daftarkan tag terlebih dahulu sebelum proses
+                </span>
+              )}
+              {!needsForm && (
+                <button
+                  onClick={execute}
+                  disabled={!canAct || busy}
+                  className="btn !py-2 !px-5 text-xs text-white font-semibold uppercase tracking-wide"
+                  style={{ backgroundColor: meta.color }}
+                >
+                  {busy ? 'Memproses...' : `${meta.label} (${validCount})`}
+                </button>
+              )}
+            </div>
+          )
+        }}
+      />
     </div>
   )
 }

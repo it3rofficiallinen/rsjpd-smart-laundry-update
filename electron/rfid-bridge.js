@@ -17,7 +17,7 @@ const state = {
   portHandle: -1,
   comAddr: 0xff,
   comPort: -1,
-  port: 9090,
+  port: 27011,
   ip: '192.168.0.250',
   scanning: false,
   scanTimer: null,
@@ -92,6 +92,9 @@ function declare() {
   fns.SetInventoryScanTime = lib.func('SetInventoryScanTime', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'uint8_t', 'int'])
   fns.SetBaudRate = lib.func('SetBaudRate', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'uint8_t', 'int'])
   fns.SetRfPower = lib.func('SetRfPower', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'uint8_t', 'int'])
+  fns.SetRfPower = lib.func('SetRfPower', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'uint8_t', 'int'])
+  fns.SetAntennaPower = lib.func('SetAntennaPower', 'int', [koffi.inout(koffi.pointer('uint8_t')), koffi.inout(koffi.pointer('uint8_t')), 'int', 'int'])
+  fns.GetAntennaPower = lib.func('GetAntennaPower', 'int', [koffi.inout(koffi.pointer('uint8_t')), koffi.out(koffi.pointer('uint8_t')), koffi.inout(koffi.pointer('int')), 'int'])
   fns.WriteRfPower = lib.func('WriteRfPower', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'uint8_t', 'int'])
   fns.BuzzerAndLEDControl = lib.func('BuzzerAndLEDControl', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'uint8_t', 'uint8_t', 'uint8_t', 'int'])
   fns.SetWorkMode = lib.func('SetWorkMode', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'uint8_t', 'int'])
@@ -100,6 +103,19 @@ function declare() {
   fns.StopImmediately = lib.func('StopImmediately', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'int'])
   fns.ClearTagBuffer = lib.func('ClearTagBuffer', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'int'])
   fns.GetRfidTagData = lib.func('GetRfidTagData', 'int', [koffi.inout(koffi.pointer('uint8_t')), koffi.out(koffi.pointer('uint8_t')), koffi.inout(koffi.pointer('int')), 'int'])
+  fns.Inventory_G2 = lib.func('Inventory_G2', 'int', [
+    koffi.inout(koffi.pointer('uint8_t')),
+    'uint8_t', 'uint8_t', 'uint8_t',
+    koffi.inout(koffi.pointer('uint8_t')), 'uint8_t',
+    koffi.inout(koffi.pointer('uint8_t')), 'uint8_t',
+    'uint8_t', 'uint8_t', 'uint8_t',
+    'uint8_t', 'uint8_t', 'uint8_t', 'uint8_t',
+    koffi.inout(koffi.pointer('uint8_t')),
+    koffi.inout(koffi.pointer('uint8_t')),
+    koffi.inout(koffi.pointer('int')),
+    koffi.inout(koffi.pointer('int')),
+    'int',
+  ])
   fns.StartRead = lib.func('StartRead', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'uint8_t', 'int'])
   fns.StopRead = lib.func('StopRead', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'int'])
   fns.SetQS = lib.func('SetQS', 'int', [koffi.inout(koffi.pointer('uint8_t')), 'uint8_t', 'uint8_t', 'int'])
@@ -189,6 +205,47 @@ function parseBufferData(buffer) {
   return tags
 }
 
+function parseInventoryData(antennaIndex, buffer) {
+  // Format buffer Inventory_G2 (dikonfirmasi via dump: per-tag [lenByte][EPC][rssi], tanpa header ant/numTags)
+  const hex = bytesToHex(buffer)
+  const tags = []
+  let offset = 0
+  while (offset + 4 <= hex.length) {
+    const lenByte = parseInt(hex.substr(offset, 2), 16)
+    offset += 2
+    const hasPhase = (lenByte & 0x40) > 0
+    const epcByteLen = lenByte & 0x3f
+    if (epcByteLen === 0) break
+    if (offset + epcByteLen * 2 > hex.length) break
+    const epc = hex.substr(offset, epcByteLen * 2)
+    offset += epcByteLen * 2
+    if (offset + 2 > hex.length) break
+    const rssi = parseInt(hex.substr(offset, 2), 16)
+    offset += 2
+    let phaseBegin = 0
+    let phaseEnd = 0
+    let freqKhz = 0
+    if (hasPhase && offset + 14 <= hex.length) {
+      phaseBegin = parseInt(hex.substr(offset, 4), 16)
+      phaseEnd = parseInt(hex.substr(offset + 4, 4), 16)
+      freqKhz = parseInt(hex.substr(offset + 8, 6), 16)
+      offset += 14
+    }
+    if (!epc || /^0+$/.test(epc)) continue
+    tags.push({
+      epc,
+      antenna: antennaIndex + 1,
+      rssi,
+      phaseBegin,
+      phaseEnd,
+      freqKhz,
+      tid: '',
+      mode: 'EPC',
+    })
+  }
+  return tags
+}
+
 function antennaByte() {
   let b = 0
   for (let i = 0; i < 16; i++) {
@@ -201,7 +258,7 @@ function connect(opts) {
   if (!loadLibrary()) return { ok: false, message: 'SDK UHFEx10.dll tidak dapat dimuat' }
   declare()
 
-  const port = opts.port || 9090
+  const port = opts.port || 27011
   const ip = opts.ip || '192.168.0.250'
   const useCom = opts.useCom
   const comPort = opts.comPort || 1
@@ -228,6 +285,16 @@ function connect(opts) {
     state.port = port
     state.ip = ip
     state.comPort = useCom ? comPort : -1
+
+    // Hentikan inventory yang mungkin masih jalan dari proses/sesi lain (pola ConnectTcp WinForms)
+    try {
+      const saddr = [state.comAddr]
+      fns.StopImmediately(saddr, state.portHandle)
+      fns.StopRead(saddr, state.portHandle)
+      state.comAddr = saddr[0]
+    } catch (e) {
+      log(`Stop usai connect: ${e.message}`)
+    }
 
     log(`Terhubung: ${useCom ? `COM${comPort}` : `${ip}:${port}`} (PortHandle=${state.portHandle}, ComAddr=${state.comAddr})`)
 
@@ -264,29 +331,34 @@ function disconnect() {
 function applySettings() {
   if (!state.connected || !lib) return true
   try {
-    const addr = state.comAddr
-    // Antenna multiplexing
-    const ant = antennaByte()
-    fns.SetAntennaMultiplexing(addr, ant & 0xff, state.portHandle)
-    log(`Antena diset: ${ant.toString(16)}`)
+    const addr = [state.comAddr]
+    const pt = state.portHandle
 
-    // Power
-    if (state.settings.power > 0) {
-      fns.WriteRfPower(addr, state.settings.power & 0xff, state.portHandle)
+    // Catatan: SetAntennaMultiplexing tidak didukung reader ini (ret 0xF9).
+    // Seleksi antena benar-benar ditangani per-panggilan Inventory_G2 (InAnt = 0x80 + m)
+    // saat scan, jadi ceklist antena di UI langsung memengaruhi antena yang discan.
+
+    // Daya per-antena (0-36 dBm, nilai OR 0x80 = set-once). Hanya antena yang dicentang
+    // yang diberi daya; yang tidak dicentang 0 dBm sehingga port-nya mati (uji hardware:
+    // SetAntennaMultiplexing tidak didukung, daya per-port yang mengontrol).
+    const power = Math.max(0, Math.min(36, Math.round(state.settings.power || 0)))
+    const powerArr = new Uint8Array(4)
+    for (let i = 0; i < 4; i++) {
+      powerArr[i] = (state.settings.antennas[i] ? power : 0) | 0x80
     }
+    const retP = fns.SetAntennaPower(addr, powerArr, 4, pt)
+    const powerLog = Array.from({ length: 4 }, (_, i) => (state.settings.antennas[i] ? power : 0))
+    log(`SetAntennaPower([${powerLog.join(',')}]) ret=0x${(retP & 0xff).toString(16).padStart(2, '0')}`)
 
     // Scan time
     if (state.settings.scanTime > 0) {
-      fns.SetInventoryScanTime(addr, state.settings.scanTime & 0xff, state.portHandle)
-    }
-
-    // Q / Session
-    if (state.settings.qValue !== undefined) {
-      fns.SetQS(addr, state.settings.qValue & 0xff, state.settings.session || 0, state.portHandle)
+      fns.SetInventoryScanTime(addr, state.settings.scanTime & 0xff, pt)
     }
 
     // Beep
-    fns.SetBeepNotification(addr, state.settings.beep ? 1 : 0, state.portHandle)
+    fns.SetBeepNotification(addr, state.settings.beep ? 1 : 0, pt)
+
+    state.comAddr = addr[0]
     return true
   } catch (e) {
     log(`Error applySettings: ${e.message}`)
@@ -303,37 +375,69 @@ function updateSettings(s) {
 function startScan(target) {
   if (!state.connected || !lib) return { ok: false, message: 'Reader tidak terhubung' }
   try {
-    state.scanning = false
-    const addr = state.comAddr
+    const addr = [state.comAddr]
     const tgt = target !== undefined ? target : state.settings.target
-    fns.ClearTagBuffer(addr, state.portHandle)
+    fns.StopRead(addr, state.portHandle)
+    fns.StopImmediately(addr, state.portHandle)
+    state.comAddr = addr[0]
     state.lastData = ''
-    const ret = fns.StartRead(addr, tgt & 0xff, state.portHandle)
-    if (ret !== 0) {
-      return { ok: false, message: `Gagal mulai scan (kode ${ret})`, code: ret }
-    }
     state.scanning = true
 
     if (state.scanTimer) clearInterval(state.scanTimer)
-    const pollFn = () => {
+    const q = state.settings.qValue & 0xff
+    const session = state.settings.session & 0xff
+    const scantime = Math.max(1, Math.min(50, state.settings.scanTime & 0xff))
+    const maskAdr = new Uint8Array([0, 0])
+    const maskData = new Uint8Array(100)
+    const tidFlag = 0
+
+    const enabledAnts = []
+    for (let m = 0; m < 16; m++) {
+      if (state.settings.antennas[m]) enabledAnts.push(m)
+    }
+    if (!enabledAnts.length) {
+      log('Scan tidak dimulai: tidak ada antena yang dicentang')
+      return { ok: false, message: 'Centang minimal satu antena dulu sebelum scan' }
+    }
+    let antCursor = 0
+
+    const scanOne = () => {
       if (!state.scanning) return
+      const m = enabledAnts[antCursor % enabledAnts.length]
+      antCursor = (antCursor + 1) % enabledAnts.length
+      const curAnt = 0x80 + m
+      const epcBuf = new Uint8Array(52000)
+      const ant = [0]
+      const totalLen = [0]
+      const cardNum = [0]
       try {
-        const buf = new Uint8Array(4096)
-        const len = [0]
-        const ret2 = fns.GetRfidTagData(addr, buf, len, state.portHandle)
-        if (ret2 === 0 && len[0] > 0) {
-          const data = buf.slice(0, len[0])
-          const tags = parseBufferData(data)
-          for (const t of tags) {
-            if (state.onTagCallback) state.onTagCallback(t)
+        const ret = fns.Inventory_G2(
+          addr, q, session, 0,
+          maskAdr, 0, maskData, 0,
+          0, 6, tidFlag,
+          tgt & 0xff, curAnt, scantime, 0,
+          epcBuf, ant, totalLen, cardNum, state.portHandle
+        )
+        state.comAddr = addr[0]
+        if (ret === 0x00 || ret === 0x01) {
+          if (cardNum[0] > 0) {
+            const data = epcBuf.slice(0, totalLen[0])
+            const tags = parseInventoryData(m, data)
+            for (const t of tags) {
+              if (state.onTagCallback) state.onTagCallback(t)
+            }
           }
+        } else if (ret !== 0xFB) {
+          log(`Inventory_G2 ant${m + 1} ret=0x${(ret & 0xff).toString(16).padStart(2, '0')}`)
         }
       } catch (e) {
         log(`Scan error: ${e.message}`)
       }
+      if (state.scanning) state.scanTimer = setTimeout(scanOne, 20)
     }
-    state.scanTimer = setInterval(pollFn, 100)
-    log('Scan dimulai')
+
+    state.scanTimer = setTimeout(scanOne, 20)
+    log(`Scan dimulai (${enabledAnts.length} antena aktif, power ${state.settings.power}dBm)`)
     return { ok: true, message: 'Scan dimulai' }
   } catch (e) {
     log(`Error startScan: ${e.message}`)
@@ -343,13 +447,13 @@ function startScan(target) {
 
 function stopScan() {
   try {
+    state.scanning = false
     if (state.scanTimer) {
-      clearInterval(state.scanTimer)
+      clearTimeout(state.scanTimer)
       state.scanTimer = null
     }
-    state.scanning = false
     if (state.connected && lib) {
-      const addr = state.comAddr
+      const addr = [state.comAddr]
       fns.StopImmediately(addr, state.portHandle)
       fns.StopRead(addr, state.portHandle)
     }
@@ -377,7 +481,8 @@ function getStatus() {
 function beep() {
   if (!state.connected || !lib) return
   try {
-    fns.BuzzerAndLEDControl(state.comAddr, 1, 1, 1, state.portHandle)
+    const addr = [state.comAddr]
+    fns.BuzzerAndLEDControl(addr, 1, 1, 1, state.portHandle)
   } catch {}
 }
 

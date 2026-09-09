@@ -5,6 +5,15 @@ import { toast } from '../components/ui/toast'
 
 let http: AxiosInstance
 
+// --- Cache layer (memory + in-flight dedupe) ---
+
+const cacheStore = new Map<string, { value: unknown; expiresAt: number }>()
+const cacheInflight = new Map<string, Promise<unknown>>()
+
+export function clearApiCache(): void {
+  cacheStore.clear()
+}
+
 export function resetApiClient() {
   http = axios.create({
     timeout: 15000,
@@ -26,6 +35,8 @@ export function resetApiClient() {
       return Promise.reject({ message, status: err?.response?.status })
     },
   )
+
+  clearApiCache()
 }
 
 resetApiClient()
@@ -97,6 +108,41 @@ export async function apiPut<T = any>(
     return { ok: true, data: res.data }
   } catch (e: any) {
     return { ok: false, message: e?.message, status: e?.status }
+  }
+}
+
+// --- Cache layer (memory + in-flight dedupe) ---
+
+export async function apiGetCached<T>(url: string, ttlMs: number, opts?: AxiosRequestConfig): Promise<ApiResult<T>> {
+  const hit = cacheStore.get(url)
+  if (hit && Date.now() < hit.expiresAt) return { ok: true, data: hit.value as T }
+
+  const inFlight = cacheInflight.get(url)
+  if (inFlight) {
+    try {
+      return { ok: true, data: (await inFlight) as T }
+    } catch (e: any) {
+      return { ok: false, message: e?.message, status: e?.status }
+    }
+  }
+
+  const p = http
+    .get<T>(url, { headers: headers(), ...opts })
+    .then((res) => res.data)
+    .then((data) => {
+      cacheStore.set(url, { value: data, expiresAt: Date.now() + ttlMs })
+      return data
+    })
+
+  cacheInflight.set(url, p)
+  try {
+    const data = await p
+    return { ok: true, data }
+  } catch (e: any) {
+    cacheStore.delete(url)
+    return { ok: false, message: e?.message, status: e?.status }
+  } finally {
+    cacheInflight.delete(url)
   }
 }
 

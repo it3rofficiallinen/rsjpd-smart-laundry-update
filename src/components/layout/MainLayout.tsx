@@ -12,6 +12,7 @@ import {
   IconLogout,
   IconChevronLeft,
   IconReport,
+  IconTerminal,
 } from '../icons'
 import { ReaderBadge } from '../ui/badges'
 import { getRoleLabel } from '../../services/auth'
@@ -57,6 +58,8 @@ const NAV_ITEMS: NavItem[] = [
   },
   { key: 'lookup', label: 'Cari Tag', icon: <IconSearch />, path: '/tag-lookup' },
   { key: 'record', label: 'Record / Laporan', icon: <IconReport />, path: '/record' },
+  { key: 'kirim-kembali', label: 'Kirim vs Kembali', icon: <IconReport />, path: '/kirim-kembali' },
+  { key: 'activity', label: 'Aktivitas & AI', icon: <IconTerminal />, path: '/activity' },
   { key: 'settings', label: 'Pengaturan Reader', icon: <IconSettings />, path: '/reader-settings' },
 ]
 

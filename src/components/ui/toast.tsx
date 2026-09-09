@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useCallback, ReactNode } from 'react'
+import { logActivity } from '../../store/activityLog'
 
 type ToastType = 'success' | 'error' | 'info' | 'warning'
 
@@ -29,6 +30,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const show = useCallback(
     (type: ToastType, message: string) => {
+      logActivity(
+        type === 'success' ? 'success' : type === 'error' ? 'error' : type === 'warning' ? 'warning' : 'info',
+        'action',
+        message,
+      )
       const id = Date.now() + Math.random()
       setToasts((prev) => [...prev.slice(-4), { id, type, message }])
       setTimeout(() => remove(id), 4000)

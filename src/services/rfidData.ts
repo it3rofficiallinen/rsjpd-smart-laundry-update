@@ -1,4 +1,4 @@
-import { ApiService, apiPost } from './api'
+import { ApiService, apiPost, apiGetCached, clearApiCache } from './api'
 import { Config } from '../config/config'
 import {
   CheckTagsResult,
@@ -13,6 +13,11 @@ export async function checkTags(epcList: string[]): Promise<ApiResult<CheckTagsR
   if (unique.length === 0) return { ok: true, data: { registered: [], unregistered: [] } }
   const url = `${ApiService.getBaseUrl()}/rfid/check-tags`
   return apiPost<CheckTagsResult>(url, { tag_ids: unique.join(',') })
+}
+
+export async function getAllTags(): Promise<ApiResult<CheckTagsResult>> {
+  const url = `${ApiService.getBaseUrl()}/rfid/all-tags`
+  return ApiService.get(url)
 }
 
 export async function lookupTags(epcList: string[]): Promise<ApiResult<any>> {
@@ -39,17 +44,19 @@ export async function registerTags(data: {
   room_id?: number
 }): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/register-tags`
-  return apiPost(url, data)
+  const res = await apiPost(url, data)
+  clearApiCache()
+  return res
 }
 
 export async function getRooms(): Promise<ApiResult<{ id_room: number; room: string; categoryroom_id?: number }[]>> {
   const url = `${ApiService.getBaseUrl()}/rfid/rooms`
-  return ApiService.get(url)
+  return apiGetCached(url, 300_000)
 }
 
 export async function getStatuses(): Promise<ApiResult<{ statuses: StatusInfo[] }>> {
   const url = `${ApiService.getBaseUrl()}/rfid/statuses`
-  return ApiService.get(url)
+  return apiGetCached(url, 300_000)
 }
 
 export async function getDashboard(): Promise<
@@ -65,27 +72,27 @@ export async function getDashboard(): Promise<
   }>
 > {
   const url = `${ApiService.getBaseUrl()}/rfid/dashboard`
-  return ApiService.get(url)
+  return apiGetCached(url, 10_000)
 }
 
 export async function getStatusDetailGrouped(statusCode: string): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/status-detail-grouped/${statusCode}`
-  return ApiService.get(url)
+  return apiGetCached(url, 15_000)
 }
 
 export async function getStatusDetail(statusCode: string): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/status-detail/${statusCode}`
-  return ApiService.get(url)
+  return apiGetCached(url, 15_000)
 }
 
 export async function getStatusDetailCategory(statusCode: string, categoryId: number): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/status-detail-category/${statusCode}/${categoryId}`
-  return ApiService.get(url)
+  return apiGetCached(url, 15_000)
 }
 
 export async function getStatusDetailItem(statusCode: string, itemId: number): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/status-detail-item/${statusCode}/${itemId}`
-  return ApiService.get(url)
+  return apiGetCached(url, 15_000)
 }
 
 export async function getUsingRooms(): Promise<ApiResult<{ rooms: any[] }>> {
@@ -110,19 +117,25 @@ export async function getRoomRecap(params?: { from?: string; to?: string }): Pro
 export async function saveToShadow(tagIds: string[] | string): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/tagid/shadow/store`
   const tagList = Array.isArray(tagIds) ? tagIds : [tagIds]
-  return apiPost(url, { tag_ids: tagList.join(',') })
+  const res = await apiPost(url, { tag_ids: tagList.join(',') })
+  clearApiCache()
+  return res
 }
 
 export async function sendTagsToWeb(tagIds: string[], userId?: number): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/tagid/shadow/store`
-  return apiPost(url, { user_id: userId, tag_ids: tagIds })
+  const res = await apiPost(url, { user_id: userId, tag_ids: tagIds })
+  clearApiCache()
+  return res
 }
 
 // --- Workflow actions ---
 
 export async function doStorageIn(tagIds: string[]): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/storage-in`
-  return apiPost(url, { tag_ids: tagIds.join(',') })
+  const res = await apiPost(url, { tag_ids: tagIds.join(',') })
+  clearApiCache()
+  return res
 }
 
 export async function doStorageOut(tagIds: string[], payload: {
@@ -131,7 +144,9 @@ export async function doStorageOut(tagIds: string[], payload: {
   date?: string
 }): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/storage-out`
-  return apiPost(url, { tag_ids: tagIds.join(','), ...payload })
+  const res = await apiPost(url, { tag_ids: tagIds.join(','), ...payload })
+  clearApiCache()
+  return res
 }
 
 export async function doLaundryIn(tagIds: string[], payload: {
@@ -143,17 +158,23 @@ export async function doLaundryIn(tagIds: string[], payload: {
   room_id?: number
 }): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/laundry-in`
-  return apiPost(url, { tag_ids: tagIds.join(','), ...payload })
+  const res = await apiPost(url, { tag_ids: tagIds.join(','), ...payload })
+  clearApiCache()
+  return res
 }
 
 export async function doLaundryOut(tagIds: string[]): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/laundry-out`
-  return apiPost(url, { tag_ids: tagIds.join(',') })
+  const res = await apiPost(url, { tag_ids: tagIds.join(',') })
+  clearApiCache()
+  return res
 }
 
 export async function doSitanalaComplete(tagIds: string[]): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/sitanala-complete`
-  return apiPost(url, { tag_ids: tagIds.join(',') })
+  const res = await apiPost(url, { tag_ids: tagIds.join(',') })
+  clearApiCache()
+  return res
 }
 
 export async function doPemusnahan(tagIds: string[], payload: {
@@ -162,24 +183,28 @@ export async function doPemusnahan(tagIds: string[], payload: {
   date?: string
 }): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/pemusnahan`
-  return apiPost(url, { tag_ids: tagIds.join(','), ...payload })
+  const res = await apiPost(url, { tag_ids: tagIds.join(','), ...payload })
+  clearApiCache()
+  return res
 }
 
 export async function doUpdateStatusBulk(tagIds: string[], targetStatus: string): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/update-status-bulk`
-  return apiPost(url, { tag_ids: tagIds.join(','), target_status: targetStatus })
+  const res = await apiPost(url, { tag_ids: tagIds.join(','), target_status: targetStatus })
+  clearApiCache()
+  return res
 }
 
 // --- Rekap & Detail Ruangan ---
 
 export async function getRoomRecapAll(): Promise<ApiResult<{ rooms: any[] }>> {
   const url = `${ApiService.getBaseUrl()}/rfid/room-recap-all`
-  return ApiService.get(url)
+  return apiGetCached(url, 15_000)
 }
 
 export async function getRoomDetailFull(roomId: number): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/room-detail-full/${roomId}`
-  return ApiService.get(url)
+  return apiGetCached(url, 15_000)
 }
 
 export async function adminUpdateTag(
@@ -187,14 +212,18 @@ export async function adminUpdateTag(
   data: { room_id?: number; statusItem_id?: string },
 ): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/admin/update-tag`
-  return apiPost(url, { tag_id: tagId, user_access: Config.UserAccess, ...data })
+  const res = await apiPost(url, { tag_id: tagId, user_access: Config.UserAccess, ...data })
+  clearApiCache()
+  return res
 }
 
 export async function adminUpdateRoom(
   data: { room_id: number; room?: string },
 ): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/admin/update-room`
-  return apiPost(url, { user_access: Config.UserAccess, ...data })
+  const res = await apiPost(url, { user_access: Config.UserAccess, ...data })
+  clearApiCache()
+  return res
 }
 
 // --- Laporan / Rekaman (Record) ---
@@ -205,7 +234,7 @@ async function reportGet(path: string, params?: { from?: string; to?: string }):
   if (params?.to) q.set('to', params.to)
   const qs = q.toString()
   const url = `${ApiService.getBaseUrl()}/rfid/report/${path}${qs ? `?${qs}` : ''}`
-  return ApiService.get(url)
+  return apiGetCached(url, 30_000)
 }
 
 export async function getReportItems(): Promise<ApiResult<any>> {
@@ -226,4 +255,85 @@ export async function getReportLaundry(params?: { from?: string; to?: string }):
 
 export async function getReportPemusnahan(params?: { from?: string; to?: string }): Promise<ApiResult<any>> {
   return reportGet('pemusnahan', params)
+}
+
+export async function getReportCompare(params?: {
+  from?: string
+  to?: string
+  room_id?: number
+}): Promise<ApiResult<any>> {
+  const q = new URLSearchParams()
+  if (params?.from) q.set('from', params.from)
+  if (params?.to) q.set('to', params.to)
+  if (params?.room_id) q.set('room_id', String(params.room_id))
+  const qs = q.toString()
+  const url = `${ApiService.getBaseUrl()}/rfid/report/compare${qs ? `?${qs}` : ''}`
+  return apiGetCached(url, 30_000)
+}
+
+export async function getCompareTimeline(tag: string): Promise<ApiResult<any>> {
+  const url = `${ApiService.getBaseUrl()}/rfid/report/compare/timeline/${encodeURIComponent(tag)}`
+  return apiGetCached(url, 15_000)
+}
+
+export async function getReportRooms(): Promise<ApiResult<any>> {
+  const url = `${ApiService.getBaseUrl()}/rfid/report/rooms`
+  return ApiService.get(url)
+}
+
+export async function getReportRoomUsingDetail(roomId: number | string): Promise<ApiResult<any>> {
+  const url = `${ApiService.getBaseUrl()}/rfid/report/rooms/${roomId}/using`
+  return ApiService.get(url)
+}
+
+export async function getReportRoomUsingDetailTags(roomId: number | string, date: string): Promise<ApiResult<any>> {
+  const url = `${ApiService.getBaseUrl()}/rfid/report/rooms/${roomId}/using/detail?date=${encodeURIComponent(date)}`
+  return ApiService.get(url)
+}
+
+export async function getReportItemTags(itemId: number | string): Promise<ApiResult<any>> {
+  const url = `${ApiService.getBaseUrl()}/rfid/report/item-tags/${itemId}`
+  return ApiService.get(url)
+}
+
+export type ReportExportKind = 'barang' | 'room-using' | 'storage' | 'laundry' | 'pemusnahan'
+
+export async function exportReportExcel(
+  kind: ReportExportKind,
+  params?: { from?: string; to?: string; ids?: (number | string)[] },
+): Promise<{ ok: boolean; canceled?: boolean; message?: string; fileName?: string }> {
+  try {
+    const q = new URLSearchParams()
+    if (params?.from) q.set('from', params.from)
+    if (params?.to) q.set('to', params.to)
+    if (params?.ids?.length) q.set('ids', params.ids.join(','))
+    const qs = q.toString()
+    const url = `${ApiService.getBaseUrl()}/rfid/report/export/${kind}${qs ? `?${qs}` : ''}`
+    const res = await fetch(url, {
+      headers: {
+        Authorization: Config.AuthToken,
+        Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      },
+    })
+    if (!res.ok) return { ok: false, message: `Gagal mengekspor (${res.status})` }
+    const buf = await res.arrayBuffer()
+    const fileName = `laporan-${kind}-${new Date().toISOString().slice(0, 10)}.xlsx`
+    if (window.electronApi?.file) {
+      const out = await window.electronApi.file.save({ defaultPath: fileName, data: buf })
+      return {
+        ok: out.ok,
+        canceled: out.canceled,
+        message: out.canceled ? 'Dibatalkan' : out.ok ? 'Tersimpan' : out.message,
+      }
+    }
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = fileName
+    a.click()
+    URL.revokeObjectURL(a.href)
+    return { ok: true, fileName }
+  } catch (e: any) {
+    return { ok: false, message: e?.message || 'Gagal mengekspor' }
+  }
 }

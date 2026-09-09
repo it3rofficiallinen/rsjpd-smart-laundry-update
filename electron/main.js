@@ -1,5 +1,6 @@
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog } = require('electron')
 const path = require('path')
+const fs = require('fs')
 const rfid = require('./rfid-bridge')
 
 const IPC = {
@@ -13,7 +14,13 @@ const IPC = {
   READER_TAG: 'reader:tag',
   READER_CONNECTION: 'reader:connection',
   READER_BEEP: 'reader:beep',
+  FILE_SAVE: 'file:save',
+  AI_GET_CONFIG: 'ai:get-config',
+  AI_SET_CONFIG: 'ai:set-config',
+  AI_ASK: 'ai:ask',
 }
+
+const AI_MODEL = 'gemini-2.5-flash'
 
 let mainWindow = null
 const isDev = !app.isPackaged
@@ -104,4 +111,96 @@ ipcMain.handle(IPC.READER_SETTINGS, (_e, settings) => rfid.updateSettings(settin
 ipcMain.handle(IPC.READER_BEEP, () => {
   rfid.beep()
   return { ok: true }
+})
+
+ipcMain.handle(IPC.FILE_SAVE, async (_e, payload) => {
+  const { defaultPath = 'download.xlsx', data } = payload || {}
+  if (!data) return { ok: false, message: 'Tidak ada data untuk disimpan.' }
+  try {
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+      title: 'Simpan Laporan',
+      defaultPath: path.join(app.getPath('documents'), defaultPath),
+      filters: [{ name: 'Excel', extensions: ['xlsx'] }],
+    })
+    if (canceled || !filePath) return { ok: false, canceled: true }
+    const buf = data instanceof Uint8Array ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : Buffer.from(data)
+    fs.writeFileSync(filePath, buf)
+    return { ok: true, path: filePath }
+  } catch (e) {
+    return { ok: false, message: e?.message || 'Gagal menyimpan file.' }
+  }
+})
+
+// --- AI (Google Gemini) helper ---
+function aiConfigPath() {
+  return path.join(app.getPath('userData'), 'ai-config.json')
+}
+
+function readAiConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(aiConfigPath(), 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+function writeAiConfig(cfg) {
+  fs.writeFileSync(aiConfigPath(), JSON.stringify(cfg, null, 2))
+}
+
+const AI_SYSTEM_PROMPT = `Anda adalah asisten teknis untuk aplikasi desktop "Smart Laundry RSJPD Harapan Kita" (Electron + React + backend PHP). Anda membantu staf/teknisi memahami aktivitas dan error yang tercatat di aplikasi, khususnya yang berkaitan dengan reader RFID UHFEx10 (ChenFeng, SDK C via DLL, protokol TCP IP 192.168.0.250:27011).
+
+Cara merespons:
+1. Jelaskan penyebab error secara singkat dan mudah dipahami (Bahasa Indonesia).
+2. Berikan langkah perbaikan yang konkret, berurutan, dan aman (cek kabel/IP reader, restart app, cek pengaturan antena/power, cek backend, dst).
+3. Jika log tidak cukup, katakan itu dan sebutkan log/evidence apa yang perlu dicek.
+4. Jangan mengarang fakta; kalau tidak yakin, tanyakan.
+Gunakan Bahasa Indonesia. Jawaban ringkas: maksimal ~150 kata untuk analisa singkat, gunakan poin-poin.`
+
+ipcMain.handle(IPC.AI_GET_CONFIG, () => {
+  const cfg = readAiConfig()
+  return { apiKey: cfg.apiKey || '', model: cfg.model || AI_MODEL }
+})
+
+ipcMain.handle(IPC.AI_SET_CONFIG, (_e, cfg) => {
+  const { apiKey, model } = cfg || {}
+  writeAiConfig({
+    apiKey: String(apiKey || '').trim(),
+    model: String(model || AI_MODEL).trim(),
+  })
+  return { ok: true }
+})
+
+ipcMain.handle(IPC.AI_ASK, async (_e, payload) => {
+  const cfg = readAiConfig()
+  const apiKey = (cfg.apiKey || '').trim()
+  if (!apiKey) return { ok: false, error: 'API key Gemini belum diatur. Buka Pengaturan AI di halaman Aktivitas & AI.' }
+  const model = String(cfg.model || AI_MODEL).trim()
+  const prompt = String((payload && payload.prompt) || '').trim()
+  if (!prompt) return { ok: false, error: 'Pertanyaan kosong.' }
+
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: AI_SYSTEM_PROMPT }] },
+        contents: [{ role: 'user', parts: [{ text: prompt.slice(0, 20000) }] }],
+        generationConfig: { temperature: 0.3, maxOutputTokens: 2000 },
+      }),
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok) {
+      const msg =
+        (data && data.error && (data.error.message || data.error.status)) || `HTTP ${res.status}`
+      return { ok: false, error: `Gemini: ${msg}` }
+    }
+    const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts
+    const text = Array.isArray(parts) ? parts.map((p) => p.text || '').join('').trim() : ''
+    if (!text) return { ok: false, error: 'Gemini tidak memberikan jawaban. Coba lagi.' }
+    return { ok: true, text }
+  } catch (e) {
+    return { ok: false, error: e && e.message ? e.message : 'Gagal menghubungi Gemini (periksa koneksi internet).' }
+  }
 })
