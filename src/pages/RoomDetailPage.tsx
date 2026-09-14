@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { getRoomDetailFull, getRooms, adminUpdateTag, adminUpdateRoom } from '../services/rfidData'
+import { getRoomDetailFull, adminUpdateRoom, doLaundryIn } from '../services/rfidData'
 import { Spinner, EmptyState } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { useAuth } from '../store/auth'
@@ -53,16 +53,21 @@ export default function RoomDetailPage() {
   const [itemByDate, setItemByDate] = useState<any[]>([])
   const [usings, setUsings] = useState<any[]>([])
   const [laundries, setLaundries] = useState<any[]>([])
-  const [statuses, setStatuses] = useState<any[]>([])
-  const [roomsOpt, setRoomsOpt] = useState<any[]>([])
 
-  // Admin editing state
-  const { isAdmin } = useAuth()
+  // Admin state
+  const { isAdmin, user } = useAuth()
   const admin = isAdmin()
-  const [editTag, setEditTag] = useState<any | null>(null)
   const [editRoom, setEditRoom] = useState(false)
-  const [selStatus, setSelStatus] = useState('')
-  const [selRoom, setSelRoom] = useState('')
+
+  // Kirim ke Laundry Kotor
+  const [selTags, setSelTags] = useState<Set<string>>(new Set())
+  const [selAll, setSelAll] = useState(false)
+  const [laundryOpen, setLaundryOpen] = useState(false)
+  const [laundryWeight, setLaundryWeight] = useState('')
+  const [laundryDanger, setLaundryDanger] = useState('Not Infeksius')
+  const [laundryOfficer, setLaundryOfficer] = useState('')
+  const [laundryDate, setLaundryDate] = useState(todayISO())
+  const [laundryBusy, setLaundryBusy] = useState(false)
 
   const load = useCallback(async () => {
     if (!id) return
@@ -74,44 +79,17 @@ export default function RoomDetailPage() {
       setItemByDate(res.data.item_by_date || [])
       setUsings(res.data.usings || [])
       setLaundries(res.data.laundries || [])
-      setStatuses(res.data.statuses || [])
     } else {
       toast.error(res.message || 'Gagal memuat detail ruangan')
     }
+    setSelTags(new Set())
+    setSelAll(false)
     setLoading(false)
   }, [id])
 
   useEffect(() => {
     load()
   }, [load])
-
-  useEffect(() => {
-    if (!admin) return
-    getRooms().then((res) => {
-      if (res.ok) setRoomsOpt(Array.isArray(res.data) ? res.data : [])
-    })
-  }, [admin])
-
-  const openEditTag = (t: any) => {
-    setEditTag(t)
-    setSelStatus(t.statusItem_id || '')
-    setSelRoom(t.room_id ? String(t.room_id) : '')
-  }
-
-  const submitEditTag = async () => {
-    if (!editTag) return
-    const res = await adminUpdateTag(editTag.tag_id, {
-      room_id: selRoom ? Number(selRoom) : undefined,
-      statusItem_id: selStatus || undefined,
-    })
-    if (res.ok) {
-      toast.success(res.data?.message || 'Tag diperbarui')
-      setEditTag(null)
-      load()
-    } else {
-      toast.error(res.message || 'Gagal memperbarui tag')
-    }
-  }
 
   const submitEditRoom = async () => {
     if (!room) return
@@ -122,6 +100,68 @@ export default function RoomDetailPage() {
       load()
     } else {
       toast.error(res.message || 'Gagal memperbarui ruangan')
+    }
+  }
+
+  // --- Kirim ke Laundry Kotor ---
+  const canLaundry = (t: any) => t?.statusItem_id === 'DG' || t?.statusItem_id === 'GD'
+  const selectableTags = tags.filter(canLaundry)
+  const selectedTags = selectableTags.filter((t) => selTags.has(t.tag_id))
+  const allSelected = selectableTags.length > 0 && selectableTags.every((t) => selTags.has(t.tag_id))
+
+  const toggleTag = (tagId: string) => {
+    const next = new Set(selTags)
+    if (next.has(tagId)) next.delete(tagId)
+    else next.add(tagId)
+    setSelTags(next)
+  }
+
+  const applySelAll = (check: boolean) => {
+    const next = new Set(selTags)
+    selectableTags.forEach((t) => {
+      if (check) next.add(t.tag_id)
+      else next.delete(t.tag_id)
+    })
+    setSelTags(next)
+    setSelAll(check)
+  }
+
+  const openLaundry = () => {
+    if (selectedTags.length === 0) return
+    setLaundryOpen(true)
+    setLaundryWeight('')
+    setLaundryDanger('Not Infeksius')
+    setLaundryOfficer(user?.name || '')
+    setLaundryDate(todayISO())
+  }
+
+  const submitLaundry = async () => {
+    const weight = parseFloat(laundryWeight)
+    if (!(weight > 0)) return toast.warning('Isi berat cucian (kg) terlebih dahulu')
+    const officer = laundryOfficer.trim()
+    if (!officer) return toast.warning('Isi nama petugas terlebih dahulu')
+    setLaundryBusy(true)
+    try {
+      const res = await doLaundryIn(selectedTags.map((t) => t.tag_id), {
+        weight,
+        danger: laundryDanger,
+        officer,
+        date: laundryDate || undefined,
+        room_id: id,
+      })
+      if (res.ok) {
+        toast.success(res.data?.message || 'Berhasil dikirim ke laundry kotor')
+        setLaundryOpen(false)
+        setSelTags(new Set())
+        setSelAll(false)
+        load()
+      } else {
+        toast.error(res.message || 'Gagal mengirim ke laundry')
+      }
+    } catch (e: any) {
+      toast.error(e?.message || 'Terjadi kesalahan')
+    } finally {
+      setLaundryBusy(false)
     }
   }
 
@@ -187,29 +227,73 @@ export default function RoomDetailPage() {
         <>
           {/* Detail RFID */}
           <div className="card overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-              <h2 className="font-semibold text-gray-800">Detail RFID di Ruangan</h2>
-              <span className="text-xs text-gray-400">{tags.length} tag</span>
+            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-3">
+                <h2 className="font-semibold text-gray-800">Detail RFID di Ruangan</h2>
+                <span className="text-xs text-gray-400">{tags.length} tag</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {selectedTags.length > 0 && (
+                  <span className="text-xs font-medium text-red-600 bg-red-50 rounded-lg px-2.5 py-1">
+                    {selectedTags.length} dipilih
+                  </span>
+                )}
+                <button
+                  onClick={openLaundry}
+                  disabled={selectedTags.length === 0}
+                  className="btn !py-2 !px-4 text-xs text-white"
+                  style={{ backgroundColor: '#d35400', opacity: selectedTags.length === 0 ? 0.5 : 1 }}
+                >
+                  <svg className="w-4 h-4 mr-1.5 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M9 11.25h6M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
+                  </svg>
+                  Kirim Laundry Kotor ({selectedTags.length})
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[680px]">
+              <table className="w-full min-w-[720px]">
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200">
+                    <th className="table-header text-center w-10">
+                      <input
+                        type="checkbox"
+                        checked={allSelected}
+                        onChange={(e) => applySelAll(e.target.checked)}
+                        className="accent-gray-800"
+                        title="Pilih semua (hanya status DG / GD)"
+                      />
+                    </th>
                     <th className="table-header">No</th>
                     <th className="table-header">TAG ID</th>
                     <th className="table-header">Nama Barang</th>
                     <th className="table-header text-center">Status</th>
                     <th className="table-header text-center">Washing</th>
                     <th className="table-header">Sent At</th>
-                    {admin && <th className="table-header text-center">Aksi</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {tags.length === 0 ? (
-                    <tr><td colSpan={admin ? 7 : 6} className="py-10"><EmptyState title="Belum ada RFID di ruangan ini" /></td></tr>
+                    <tr><td colSpan={7} className="py-10"><EmptyState title="Belum ada RFID di ruangan ini" /></td></tr>
                   ) : (
                     tags.map((t, i) => (
                       <tr key={t.tag_id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                        <td className="table-cell text-center">
+                          {canLaundry(t) ? (
+                            <input
+                              type="checkbox"
+                              checked={selTags.has(t.tag_id)}
+                              onChange={() => toggleTag(t.tag_id)}
+                              className="accent-gray-800"
+                            />
+                          ) : (
+                            <span className="inline-flex" title="Status tidak bisa dikirim ke laundry">
+                              <svg className="w-3.5 h-3.5 mx-auto text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                              </svg>
+                            </span>
+                          )}
+                        </td>
                         <td className="table-cell">{i + 1}</td>
                         <td className="table-cell font-mono text-xs">{t.tag_id?.toLowerCase()}</td>
                         <td className="table-cell">
@@ -225,16 +309,6 @@ export default function RoomDetailPage() {
                         </td>
                         <td className="table-cell text-center tabular-nums">{t.washing ?? 0}×</td>
                         <td className="table-cell text-xs text-gray-500">{fmtDate(t.sent_at)}</td>
-                        {admin && (
-                          <td className="table-cell text-center">
-                            <button
-                              onClick={() => openEditTag(t)}
-                              className="text-xs text-primary hover:underline font-medium"
-                            >
-                              Ubah
-                            </button>
-                          </td>
-                        )}
                       </tr>
                     ))
                   )}
@@ -387,47 +461,67 @@ export default function RoomDetailPage() {
         </>
       )}
 
-      {/* Modals (admin) */}
-      {admin && editTag && (
+      {/* Modal Kirim ke Laundry Kotor */}
+      {laundryOpen && (
         <div className="fixed inset-0 z-[500] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setEditTag(null)} />
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setLaundryOpen(false)} />
           <div className="relative bg-white rounded-2xl shadow-menu w-full max-w-md p-6">
-            <h3 className="text-lg font-semibold text-gray-800 mb-1">Ubah Tag RFID</h3>
-            <p className="font-mono text-xs text-gray-500 mb-4">{String(editTag.tag_id).toLowerCase()}</p>
+            <h3 className="text-lg font-semibold text-gray-800 mb-1">Kirim ke Laundry Kotor</h3>
+            <p className="text-xs text-gray-500 mb-4">
+              {selectedTags.length} item dipilih · {room?.room_name || 'Ruangan'}
+            </p>
             <div className="space-y-4">
-              <div>
-                <label className="label">Status Item</label>
-                <select value={selStatus} onChange={(e) => setSelStatus(e.target.value)} className="input">
-                  <option value="">-- Pilih status --</option>
-                  {statuses.map((s) => (
-                    <option key={s.statusItem} value={s.statusItem}>
-                      {s.readable} ({s.statusItem})
-                    </option>
-                  ))}
-                </select>
+              <Field label="Jumlah Item">
+                <input value={`${selectedTags.length} Item`} readOnly className="input bg-gray-50 text-gray-500" />
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Berat Total (kg)">
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={laundryWeight}
+                    onChange={(e) => setLaundryWeight(e.target.value)}
+                    className="input"
+                    placeholder="0"
+                  />
+                </Field>
+                <Field label="Jenis">
+                  <select value={laundryDanger} onChange={(e) => setLaundryDanger(e.target.value)} className="input">
+                    <option value="Infeksius">Infeksius</option>
+                    <option value="Not Infeksius">Not Infeksius</option>
+                    <option value="Infeksius & Not Infeksius">Infeksius & Not Infeksius</option>
+                  </select>
+                </Field>
               </div>
-              <div>
-                <label className="label">Ruangan</label>
-                <select value={selRoom} onChange={(e) => setSelRoom(e.target.value)} className="input">
-                  <option value="">-- Pilih ruangan --</option>
-                  {roomsOpt.map((r) => (
-                    <option key={r.id_room} value={r.id_room}>
-                      {r.room}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <Field label="Petugas">
+                <input
+                  value={laundryOfficer}
+                  onChange={(e) => setLaundryOfficer(e.target.value)}
+                  className="input"
+                  placeholder="Nama petugas"
+                />
+              </Field>
+              <Field label="Tanggal">
+                <input type="date" value={laundryDate} onChange={(e) => setLaundryDate(e.target.value)} className="input" />
+              </Field>
             </div>
             <div className="flex gap-3 mt-6">
-              <button onClick={() => setEditTag(null)} className="btn-secondary flex-1">Batal</button>
-              <button onClick={submitEditTag} className="btn flex-1 text-white font-medium" style={{ backgroundColor: '#0f172a' }}>
-                Simpan
+              <button onClick={() => setLaundryOpen(false)} className="btn-secondary flex-1">Batal</button>
+              <button
+                onClick={submitLaundry}
+                disabled={laundryBusy}
+                className="btn flex-1 text-white font-medium"
+                style={{ backgroundColor: '#d35400' }}
+              >
+                {laundryBusy ? 'Mengirim...' : 'Kirim Laundry Kotor'}
               </button>
             </div>
           </div>
         </div>
       )}
 
+      {/* Modal admin */}
       {admin && editRoom && room && (
         <div className="fixed inset-0 z-[500] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setEditRoom(false)} />
@@ -453,6 +547,23 @@ export default function RoomDetailPage() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+function todayISO(date?: Date): string {
+  const d = date || new Date()
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label className="label">{label}</label>
+      {children}
     </div>
   )
 }

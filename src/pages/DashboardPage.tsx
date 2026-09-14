@@ -268,7 +268,7 @@ export default function DashboardPage() {
             {DASHBOARD_CARDS.map((card, i) => (
               <div
                 key={card.code}
-                onClick={() => navigate(`/status/${card.code}`)}
+                onClick={() => navigate(card.code === 'DG' ? '/rooms' : `/status/${card.code}`)}
                 className="card p-5 cursor-pointer transition-all duration-200 hover:shadow-card-hover hover:-translate-y-0.5 animate-fade-in-up"
                 style={{ animationDelay: `${i * 50}ms`, borderLeft: `4px solid ${card.bg}` }}
               >

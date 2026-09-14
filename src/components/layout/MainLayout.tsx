@@ -6,7 +6,6 @@ import {
   IconRfid,
   IconLaundry,
   IconArchive,
-  IconTag,
   IconSettings,
   IconSearch,
   IconLogout,
@@ -17,6 +16,8 @@ import {
 import { ReaderBadge } from '../ui/badges'
 import { getRoleLabel } from '../../services/auth'
 import RfidReaderService from '../../services/rfid'
+import logo from '../../assets/rsjpharkit.png'
+import logoSq from '../../assets/rsjpharkit-square.png'
 
 interface NavItem {
   key: string
@@ -124,15 +125,17 @@ export default function MainLayout() {
         }`}
       >
         {/* Logo */}
-        <div className={`flex items-center gap-3 px-4 h-16 border-b border-white/10 shrink-0`}>
-          <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shrink-0 shadow-lg shadow-primary/30">
-            <IconTag className="w-5 h-5 text-white" />
-          </div>
-          {!collapsed && (
-            <div className="min-w-0 animate-fade-in">
-              <p className="font-semibold text-sm leading-tight truncate">Smart Laundry</p>
-              <p className="text-[11px] text-gray-400 leading-tight truncate">RSJPD Harapan Kita</p>
-            </div>
+        <div className={`flex items-center gap-3 px-4 h-16 border-b border-white/10 shrink-0 overflow-hidden`}>
+          {collapsed ? (
+            <img src={logoSq} alt="RSJPD Harapan Kita" className="w-9 h-9 rounded-lg object-contain shrink-0" />
+          ) : (
+            <>
+              <img src={logo} alt="RSJPD Harapan Kita" className="h-8 w-auto max-w-[130px] object-contain shrink-0" />
+              <div className="min-w-0 animate-fade-in">
+                <p className="font-semibold text-sm leading-tight truncate">Smart Laundry</p>
+                <p className="text-[11px] text-gray-400 leading-tight truncate">RSJPD Harapan Kita</p>
+              </div>
+            </>
           )}
         </div>
 

@@ -9,6 +9,7 @@ import RegisterTagsPage from './pages/RegisterTagsPage'
 import ReaderSettingsPage from './pages/ReaderSettingsPage'
 import StatusDetailPage from './pages/StatusDetailPage'
 import RoomDetailPage from './pages/RoomDetailPage'
+import RoomsPage from './pages/RoomsPage'
 import TagLookupPage from './pages/TagLookupPage'
 import RecordPage from './pages/RecordPage'
 import KirimKembaliPage from './pages/KirimKembaliPage'
@@ -41,6 +42,7 @@ export default function App() {
         <Route path="register-tags" element={<RegisterTagsPage />} />
         <Route path="reader-settings" element={<ReaderSettingsPage />} />
         <Route path="status/:statusCode" element={<StatusDetailPage />} />
+        <Route path="rooms" element={<RoomsPage />} />
         <Route path="rooms/:roomId" element={<RoomDetailPage />} />
         <Route path="tag-lookup" element={<TagLookupPage />} />
         <Route path="record" element={<RecordPage />} />

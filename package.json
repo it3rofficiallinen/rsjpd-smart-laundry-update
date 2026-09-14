@@ -55,6 +55,10 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "resources/rsjpharkit.png",
+        "to": "rsjpharkit.png"
       }
     ],
     "icon": "resources/logo3r.png",

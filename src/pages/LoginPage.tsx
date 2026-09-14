@@ -5,6 +5,7 @@ import { ApiService } from '../services/api'
 import { Config } from '../config/config'
 import { Spinner } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
+import logo from '../assets/rsjpharkit.png'
 
 export default function LoginPage() {
   const [server, setServer] = useState(Config.ApiBaseUrl)
@@ -55,12 +56,7 @@ export default function LoginPage() {
         <div className="px-10 py-10">
           {/* Logo */}
           <div className="flex flex-col items-center mb-8">
-            <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-primary to-emerald-500 flex items-center justify-center shadow-xl shadow-primary/30 mb-4 transform rotate-3 hover:rotate-0 transition-transform duration-500">
-              <svg className="w-10 h-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9.568 3H5.25A2.25 2.25 0 003 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 005.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 009.568 3z" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 6h.008v.008H6V6z" />
-              </svg>
-            </div>
+            <img src={logo} alt="RSJPD Harapan Kita" className="w-[210px] max-w-full h-auto object-contain mb-4" />
             <h1 className="text-xl font-bold text-gray-800 tracking-tight">SMART LAUNDRY</h1>
             <p className="text-xs text-gray-400 mt-1 font-medium tracking-widest">RSJPD HARAPAN KITA</p>
           </div>
