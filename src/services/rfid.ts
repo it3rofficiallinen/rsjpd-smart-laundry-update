@@ -75,6 +75,56 @@ export const RfidReaderService = {
     await window.electronApi!.reader.beep()
   },
 
+  async detectAntennas(): Promise<{ ok: boolean; active?: number[]; muxRet?: number[]; message?: string }> {
+    if (!ensureElectron()) return { ok: false }
+    return await window.electronApi!.reader.detectAntennas()
+  },
+
+  async readAntennaPower(): Promise<{ ok: boolean; power?: number[]; length?: number; message?: string }> {
+    if (!ensureElectron()) return { ok: false }
+    return await window.electronApi!.reader.readAntennaPower()
+  },
+
+  async measureReturnLoss(freqMhz?: number): Promise<any> {
+    if (!ensureElectron()) return { ok: false, message: 'Electron tidak tersedia' }
+    return await window.electronApi!.reader.measureReturnLoss(freqMhz)
+  },
+
+  async getReaderInfo(): Promise<any> {
+    if (!ensureElectron()) return { ok: false }
+    return await window.electronApi!.reader.getReaderInfo()
+  },
+
+  async readTag(opts: any): Promise<any> {
+    if (!ensureElectron()) return { ok: false, message: 'Electron tidak tersedia' }
+    return await window.electronApi!.reader.readTag(opts)
+  },
+
+  async writeTag(opts: any): Promise<any> {
+    if (!ensureElectron()) return { ok: false, message: 'Electron tidak tersedia' }
+    return await window.electronApi!.reader.writeTag(opts)
+  },
+
+  async writeEpc(opts: any): Promise<any> {
+    if (!ensureElectron()) return { ok: false, message: 'Electron tidak tersedia' }
+    return await window.electronApi!.reader.writeEpc(opts)
+  },
+
+  async killTag(opts: any): Promise<any> {
+    if (!ensureElectron()) return { ok: false, message: 'Electron tidak tersedia' }
+    return await window.electronApi!.reader.killTag(opts)
+  },
+
+  async lockTag(opts: any): Promise<any> {
+    if (!ensureElectron()) return { ok: false, message: 'Electron tidak tersedia' }
+    return await window.electronApi!.reader.lockTag(opts)
+  },
+
+  async saveToFlash(): Promise<{ ok: boolean; message?: string }> {
+    if (!ensureElectron()) return { ok: false, message: 'Electron tidak tersedia' }
+    return await window.electronApi!.reader.saveToFlash()
+  },
+
   isScanning(): boolean {
     return scanning
   },

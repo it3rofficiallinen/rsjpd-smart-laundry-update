@@ -17,12 +17,14 @@ import {
 import RecordTable, { RecordColumn } from '../components/record/RecordTable'
 import { BarTrend, CHART_COLORS, DonutChart } from '../components/record/RecordCharts'
 import CompareView from '../components/record/CompareView'
+import KartuKendaliView from '../components/record/KartuKendaliView'
 
 const TABS = [
   { key: 'barang', label: 'Barang' },
   { key: 'ruangan', label: 'Ruangan' },
   { key: 'penyimpanan', label: 'Penyimpanan' },
   { key: 'pencucian', label: 'Pencucian' },
+  { key: 'rekapanRuang', label: 'Rekapan Ruang' },
   { key: 'pemusnahan', label: 'Pemusnahan' },
   { key: 'compare', label: 'Kirim vs Kembali' },
 ] as const
@@ -255,12 +257,12 @@ export default function RecordPage() {
     }
   }
 
-  const needsDateFilter = tab !== 'barang' && tab !== 'compare'
+  const needsDateFilter = tab !== 'barang' && tab !== 'compare' && tab !== 'rekapanRuang'
   const tabLabel = TABS.find((t) => t.key === tab)?.label
 
   const tagColumns = (roomLabel: string): RecordColumn<any>[] => [
     { key: 'itemtagid_id', header: 'Tag ID', render: (r) => <span className="font-mono text-xs">{r.itemtagid_id || '-'}</span> },
-    { key: '__name', header: 'Nama Barang', render: (r) => tagLabel(r) },
+    { key: 'readable', header: 'Nama Barang', render: (r) => tagLabel(r) },
     { key: 'room_from_name', header: roomLabel, render: (r) => r.room_from_name || '-' },
     { key: 'created_at', header: 'Tanggal', render: (r) => dateDMY(r.created_at) },
     { key: 'created_at', header: 'Jam', render: (r) => jam(r) },
@@ -796,6 +798,7 @@ export default function RecordPage() {
         {tab === 'ruangan' && renderRuangan()}
         {tab === 'penyimpanan' && renderStorage()}
         {tab === 'pencucian' && renderLaundry()}
+        {tab === 'rekapanRuang' && <KartuKendaliView />}
         {tab === 'pemusnahan' && renderPemusnahan()}
         {tab === 'compare' && <CompareView />}
       </div>

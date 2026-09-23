@@ -4,6 +4,7 @@ import ScannerPanel, { TagRow } from '../components/scanner/ScannerPanel'
 import { toast } from '../components/ui/toast'
 import {
   doLaundryIn,
+  doLaundryInSitanala,
   doLaundryOut,
   doSitanalaComplete,
   doStorageIn,
@@ -11,6 +12,7 @@ import {
   getRooms,
 } from '../services/rfidData'
 import { useAuth } from '../store/auth'
+import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 
 const MODES: Record<string, { label: string; desc: string; color: string }> = {
   kotor: {
@@ -67,16 +69,17 @@ export default function LaundryPage() {
   const { mode } = useParams()
   const [tags, setTags] = useState<TagRow[]>([])
   const [selectedTags, setSelectedTags] = useState<TagRow[]>([])
-  const [showOfficer, setShowOfficer] = useState(true)
   const [busy, setBusy] = useState(false)
   const [roomId, setRoomId] = useState('')
   const [roomQuery, setRoomQuery] = useState('')
-  const [officer, setOfficer] = useState('')
+  const [roomOpen, setRoomOpen] = useState(false)
+  const [officer, setOfficer] = useState<VerifiedOfficer | null>(null)
   const [date, setDate] = useState(todayISO())
   const [weight, setWeight] = useState('0')
   const [danger, setDanger] = useState('Infeksius')
   const [reason, setReason] = useState('')
   const [rooms, setRooms] = useState<{ id_room: number; room: string }[]>([])
+  const [refreshKey, setRefreshKey] = useState(0)
   const { user } = useAuth()
 
   const meta = MODES[mode || 'kotor'] || MODES.kotor
@@ -84,7 +87,7 @@ export default function LaundryPage() {
 
   // Reset form + muat ruangan tujuan utk mode ruangan
   useEffect(() => {
-    setOfficer(user?.name || '')
+    setOfficer(null)
     setDate(todayISO())
     setWeight('0')
     setReason('')
@@ -120,9 +123,9 @@ export default function LaundryPage() {
   // Form baru dianggap lengkap & tombol bisa diklik
   const formValid =
     mode === 'kotor'
-      ? (Number(weight) || 0) > 0 && (officer || '').trim() !== ''
+      ? (Number(weight) || 0) > 0 && officer != null
       : mode === 'ruangan'
-        ? roomId !== '' && (officer || '').trim() !== ''
+        ? roomId !== '' && officer != null
         : true
 
   const execute = async () => {
@@ -136,14 +139,14 @@ export default function LaundryPage() {
         res = await doLaundryIn(selected, {
           weight: Number(weight) || 0,
           danger,
-          officer: officer || user?.name || '',
+          officer: officer?.name || '',
           reason: reason || undefined,
           date: date || undefined,
         })
       } else if (mode === 'ruangan') {
         res = await doStorageOut(selected, {
           room_id: Number(roomId),
-          officer: officer || user?.name || '',
+          officer: officer?.name || '',
           date: date || undefined,
         })
       } else if (mode === 'sitanala') {
@@ -158,6 +161,36 @@ export default function LaundryPage() {
         setWeight('0')
         setReason('')
         setRoomId('')
+        setOfficer(null)
+        setRefreshKey((k) => k + 1)
+      } else {
+        toast.error(res?.message || 'Gagal')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const executeInSitanala = async () => {
+    const selected = validTags.map((t) => t.epc)
+    if (selected.length === 0) return toast.warning('Tidak ada tag yang valid')
+    if (!formValid) return toast.warning('Lengkapi form terlebih dahulu')
+    setBusy(true)
+    try {
+      const res = await doLaundryInSitanala(selected, {
+        weight: Number(weight) || 0,
+        danger,
+        officer: officer?.name || '',
+        reason: reason || undefined,
+        date: date || undefined,
+      })
+      if (res?.ok) {
+        toast.success(res.data?.message || 'Berhasil')
+        setWeight('0')
+        setReason('')
+        setRoomId('')
+        setOfficer(null)
+        setRefreshKey((k) => k + 1)
       } else {
         toast.error(res?.message || 'Gagal')
       }
@@ -208,19 +241,8 @@ export default function LaundryPage() {
                 </div>
               </div>
               <div>
-                <button
-                  type="button"
-                  onClick={() => setShowOfficer((v) => !v)}
-                  className="w-full flex items-center justify-between py-1 text-left"
-                >
-                  <label className="label">Petugas *</label>
-                  <span className="text-xs text-gray-400 font-medium uppercase tracking-wide">
-                    {showOfficer ? 'Tutup ▲' : 'Buka ▼'}
-                  </span>
-                </button>
-                {showOfficer && (
-                  <input value={officer} onChange={(e) => setOfficer(e.target.value)} className="input" placeholder="Nama petugas" />
-                )}
+                <label className="label">Petugas *</label>
+                <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={mode} />
               </div>
               {allGDorLB && (
                 <div>
@@ -250,6 +272,8 @@ export default function LaundryPage() {
                           setRoomQuery(e.target.value)
                           setRoomId('')
                         }}
+                        onFocus={() => setRoomOpen(true)}
+                        onBlur={() => setTimeout(() => setRoomOpen(false), 150)}
                         placeholder="Cari / pilih ruangan tujuan..."
                         className="input pr-9"
                       />
@@ -262,43 +286,35 @@ export default function LaundryPage() {
                         <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                       </svg>
                     </div>
-                    <div className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-menu overflow-hidden">
-                      <div className="max-h-48 overflow-y-auto">
-                        {filteredDestinationRooms.map((r) => (
-                          <button
-                            key={r.id_room}
-                            type="button"
-                            onClick={() => {
-                              setRoomId(String(r.id_room))
-                              setRoomQuery(r.room)
-                            }}
-                            className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-emerald-50/60 transition-colors"
-                          >
-                            {r.room}
-                          </button>
-                        ))}
+                    {roomOpen && (
+                      <div className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-menu overflow-hidden">
+                        <div className="max-h-48 overflow-y-auto">
+                          {filteredDestinationRooms.map((r) => (
+                            <button
+                              key={r.id_room}
+                              type="button"
+                              onClick={() => {
+                                setRoomId(String(r.id_room))
+                                setRoomQuery(r.room)
+                                setRoomOpen(false)
+                              }}
+                              className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-emerald-50/60 transition-colors"
+                            >
+                              {r.room}
+                            </button>
+                          ))}
+                        </div>
+                        {filteredDestinationRooms.length === 0 && (
+                          <p className="text-xs text-gray-400 px-3 py-2">Tidak ditemukan</p>
+                        )}
                       </div>
-                      {filteredDestinationRooms.length === 0 && (
-                        <p className="text-xs text-gray-400 px-3 py-2">Tidak ditemukan</p>
-                      )}
-                    </div>
+                    )}
                   </div>
                 )}
               </div>
               <div>
-                <button
-                  type="button"
-                  onClick={() => setShowOfficer((v) => !v)}
-                  className="w-full flex items-center justify-between py-1 text-left"
-                >
-                  <label className="label">Petugas *</label>
-                  <span className="text-xs text-gray-400 font-medium uppercase tracking-wide">
-                    {showOfficer ? 'Tutup ▲' : 'Buka ▼'}
-                  </span>
-                </button>
-                {showOfficer && (
-                  <input value={officer} onChange={(e) => setOfficer(e.target.value)} className="input" placeholder="Nama petugas" />
-                )}
+                <label className="label">Petugas *</label>
+                <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={mode} />
               </div>
             </>
           )}
@@ -332,6 +348,21 @@ export default function LaundryPage() {
           >
             {busy ? 'Memproses...' : `Konfirmasi ${meta.label}${validCount > 0 ? ` (${validCount})` : ''}`}
           </button>
+          {mode === 'kotor' && (
+            <button
+              onClick={executeInSitanala}
+              disabled={!formValid || validCount === 0 || busy}
+              className="btn w-full !py-2.5 text-white font-semibold uppercase tracking-wide"
+              style={{
+                backgroundColor: '#8b5cf6',
+                opacity: formValid && validCount > 0 && !busy ? 1 : 0.55,
+              }}
+            >
+              {busy
+                ? 'Memproses...'
+                : `Kirim Laundry Kotor lalu Sitanala${validCount > 0 ? ` (${validCount})` : ''}`}
+            </button>
+          )}
           {validCount === 0 && <p className="text-xs text-gray-400">Pilih minimal satu tag terlebih dahulu.</p>}
         </div>
       )}
@@ -339,6 +370,7 @@ export default function LaundryPage() {
       <ScannerPanel
         onTagsChange={setTags}
         onSelectionChange={setSelectedTags}
+        refreshKey={refreshKey}
         actionButtons={(selectedRows, allRows) => {
           const unregSelected = selectedRows.filter((r) => r.registered === false).length
           const canAct = selectedRows.length > 0 && unregSelected === 0

@@ -154,6 +154,9 @@ export default function DashboardPage() {
   const [clock, setClock] = useState(new Date())
   const navigate = useNavigate()
   const { user } = useAuth()
+  const longestLoadedRef = useRef(false)
+  const prevLongestLenRef = useRef(0)
+  const prevRoomsLenRef = useRef(0)
 
   const fetchData = useCallback(async () => {
     const [dashRes, roomsRes] = await Promise.all([getDashboard(), getRoomRecapAll()])
@@ -167,27 +170,56 @@ export default function DashboardPage() {
     } else {
       toast.warning(dashRes.message || 'Gagal memuat dashboard')
     }
-    if (roomsRes.ok && roomsRes.data?.rooms) setRooms(roomsRes.data.rooms.filter((r) => !isExcludedRoom(r.room_name)))
-    setRoomsPage(1)
+    if (roomsRes.ok && roomsRes.data?.rooms) {
+      const list = roomsRes.data.rooms.filter((r) => !isExcludedRoom(r.room_name))
+      setRooms(list)
+      if (list.length !== prevRoomsLenRef.current) {
+        prevRoomsLenRef.current = list.length
+        setRoomsPage(1)
+      }
+    }
   }, [])
 
-  // "Barang Terlama di Area" dimuat terpisah (tidak memblokir tampilan utama)
+  // "Barang Terlama di Area" dimuat terpisah (tidak memblokir tampilan utama).
+  // Hanya ambil top-N terlama per status agar payload ringan.
   const fetchLongest = useCallback(async () => {
-    setLongestLoading(true)
+    if (!longestLoadedRef.current) setLongestLoading(true)
     const [dg, lk, sn, lb] = await Promise.all([
-      getStatusDetail('DG'),
-      getStatusDetail('LK'),
-      getStatusDetail('SN'),
-      getStatusDetail('LB'),
+      getStatusDetail('DG', { limit: 100, sort: 'hours' }),
+      getStatusDetail('LK', { limit: 100, sort: 'hours' }),
+      getStatusDetail('SN', { limit: 100, sort: 'hours' }),
+      getStatusDetail('LB', { limit: 100, sort: 'hours' }),
     ])
-    setLongest(buildLongest([dg, lk, sn, lb]))
-    setLongestPage(1)
+    const rows = buildLongest([dg, lk, sn, lb])
+    setLongest(rows)
+    if (rows.length !== prevLongestLenRef.current) {
+      prevLongestLenRef.current = rows.length
+      setLongestPage(1)
+    }
+    longestLoadedRef.current = true
     setLongestLoading(false)
   }, [])
 
   useEffect(() => {
     fetchData().finally(() => setLoading(false))
     fetchLongest()
+
+    // Auto-refresh agar dashboard terasa realtime:
+    // - statistik & rekap ruangan tiap 20s
+    // - barang terlama tiap 60s (payload lebih berat)
+    // - fresh ulang saat jendela kembali fokus
+    const dataTimer = setInterval(fetchData, 20_000)
+    const longestTimer = setInterval(fetchLongest, 60_000)
+    const onFocus = () => {
+      fetchData()
+      fetchLongest()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => {
+      clearInterval(dataTimer)
+      clearInterval(longestTimer)
+      window.removeEventListener('focus', onFocus)
+    }
   }, [fetchData, fetchLongest])
 
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
-import { getReportCompare, getCompareTimeline, getRooms } from '../../services/rfidData'
+import { getReportCompare, getCompareTimeline, getRooms, exportReportExcel } from '../../services/rfidData'
+import { toast } from '../ui/toast'
 import { Spinner, EmptyState, Modal } from '../ui/badges'
 
 export type TagRow = {
@@ -131,6 +132,7 @@ const ICONS = {
   printer: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z',
   calendar: 'M3 4h18M5 2v4M19 2v4M3 8h18M4 20h16a1 1 0 0 0 1-1V8H3v11a1 1 0 0 0 1 1z',
   clock: 'M12 7v5l3 3M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
+  download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
 }
 
 function SoftBadge({ bg, text, children }: { bg: string; text: string; children: React.ReactNode }) {
@@ -422,6 +424,7 @@ export default function CompareView() {
   const [printAll, setPrintAll] = useState(false)
   const [printRoom, setPrintRoom] = useState<number | null>(null)
   const [printMeta, setPrintMeta] = useState('')
+  const [exporting, setExporting] = useState(false)
 
   const [timelineOpen, setTimelineOpen] = useState(false)
   const [timeline, setTimeline] = useState<{ tag?: any; events: TimelineEvent[] } | null>(null)
@@ -498,6 +501,15 @@ export default function CompareView() {
     setRoom('')
   }
 
+  const doExcel = async () => {
+    if (exporting) return
+    setExporting(true)
+    const out = await exportReportExcel('compare', { from, to, room_id: room === '' ? undefined : room })
+    setExporting(false)
+    if (out.ok) toast.success('Laporan Excel tersimpan')
+    else if (!out.canceled) toast.error(out.message || 'Gagal mengekspor')
+  }
+
   const nodes = data ?? []
 
   return (
@@ -545,8 +557,16 @@ export default function CompareView() {
           Reset
         </button>
         <button
+          onClick={() => void doExcel()}
+          disabled={exporting}
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-emerald-600 border border-transparent rounded-lg hover:bg-emerald-50 transition-colors disabled:opacity-50 ml-auto"
+        >
+          <Icon path={ICONS.download} className="w-3.5 h-3.5" />
+          {exporting ? 'Menyimpan…' : 'Excel'}
+        </button>
+        <button
           onClick={() => triggerPrint()}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-emerald-600 border border-transparent rounded-lg hover:bg-emerald-50 transition-colors ml-auto"
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-emerald-600 border border-transparent rounded-lg hover:bg-emerald-50 transition-colors"
         >
           <Icon path={ICONS.printer} className="w-3.5 h-3.5" />
           Cetak PDF

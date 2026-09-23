@@ -48,13 +48,15 @@ export default function RecordTable<T>({
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase()
     if (!term) return rows
-    return rows.filter((row) =>
-      columns.some((col) => {
-        if (col.searchable === false) return false
-        const val = (row as Record<string, unknown>)[col.key]
-        return val != null && String(val).toLowerCase().includes(term)
-      }),
-    )
+    return rows.filter((row) => {
+      const haystack = columns
+        .filter((col) => col.searchable !== false)
+        .map((col) => (row as Record<string, unknown>)[col.key])
+        .filter((v): v is string | number => v != null)
+        .join(' ')
+        .toLowerCase()
+      return haystack.includes(term)
+    })
   }, [rows, q, columns])
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / size))

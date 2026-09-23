@@ -19,6 +19,7 @@ interface ScannerPanelProps {
   actionButtons?: (selectedRows: TagRow[], allRows: TagRow[]) => ReactNode
   filters?: ReactNode
   initialRows?: TagRow[]
+  refreshKey?: number
 }
 
 export default function ScannerPanel({
@@ -27,12 +28,14 @@ export default function ScannerPanel({
   actionButtons,
   filters,
   initialRows,
+  refreshKey,
 }: ScannerPanelProps) {
   const [mode, setMode] = useState<ScanMode>('EPC')
   const [scanning, setScanning] = useState(false)
   const [connected, setConnected] = useState(false)
   const [filter, setFilter] = useState<'all' | 'registered' | 'unregistered'>('all')
   const [roomFilter, setRoomFilter] = useState('all')
+  const [search, setSearch] = useState('')
   const [manualEpc, setManualEpc] = useState('')
   const [checking, setChecking] = useState(false)
   const [readerBusy, setReaderBusy] = useState(false)
@@ -150,6 +153,18 @@ export default function ScannerPanel({
     return () => clearInterval(checkTimerRef.current)
   }, [checkNow])
 
+  // Re-check semua tag yang sudah tampil saat diminta refresh (mis. setelah
+  // aksi sukses seperti masuk laundry) agar status/ruangan/cucian ter-update.
+  useEffect(() => {
+    if (refreshKey === undefined || refreshKey === 0) return
+    const all = rowsRef.current.map((r) => r.epc)
+    if (all.length === 0) return
+    pendingRef.current = pendingRef.current.concat(all)
+    setSelectedEpc([])
+    checkNow()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey])
+
   // Re-check any draft tags that never got a registered status (e.g. navigated
   // away before the previous check finished).
   useEffect(() => {
@@ -186,8 +201,8 @@ export default function ScannerPanel({
 
   const stopScan = async () => {
     setScanning(false)
-    await checkNow()
     await RfidReaderService.stopScan()
+    await checkNow()
   }
 
   const addManual = () => {
@@ -251,6 +266,14 @@ export default function ScannerPanel({
     if (roomFilter === 'all') return true
     if (roomFilter === 'ungrouped') return !r.room_name
     return r.room_name === roomFilter
+  }).filter((r) => {
+    const term = search.trim().toLowerCase()
+    if (!term) return true
+    const haystack = [r.item_name, r.part, r.size, r.number, r.status_readable, r.room_name, r.epc]
+      .filter((v): v is string => !!v)
+      .join(' ')
+      .toLowerCase()
+    return haystack.includes(term)
   })
 
   // Daftar ruangan dari tag yang tampil (pakai room_name hasil checkTags)
@@ -349,6 +372,20 @@ export default function ScannerPanel({
               {f === 'all' ? 'Semua' : f === 'registered' ? 'Terdaftar' : 'Belum Terdaftar'}
             </button>
           ))}
+        </div>
+
+        <div className="relative">
+          <span className="absolute inset-y-0 left-3 flex items-center text-gray-400 pointer-events-none">
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+            </svg>
+          </span>
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari nama barang / RFID..."
+            className="input !py-1.5 !pl-8 !text-xs w-52"
+          />
         </div>
 
         <button onClick={clearAll} className="ml-auto text-xs text-gray-400 hover:text-red-500 transition-colors font-medium">

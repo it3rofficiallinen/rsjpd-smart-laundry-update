@@ -4,6 +4,7 @@ import { getRoomDetailFull, adminUpdateRoom, doLaundryIn } from '../services/rfi
 import { Spinner, EmptyState } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { useAuth } from '../store/auth'
+import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 import {
   ResponsiveContainer,
   PieChart,
@@ -55,7 +56,7 @@ export default function RoomDetailPage() {
   const [laundries, setLaundries] = useState<any[]>([])
 
   // Admin state
-  const { isAdmin, user } = useAuth()
+  const { isAdmin } = useAuth()
   const admin = isAdmin()
   const [editRoom, setEditRoom] = useState(false)
 
@@ -65,7 +66,7 @@ export default function RoomDetailPage() {
   const [laundryOpen, setLaundryOpen] = useState(false)
   const [laundryWeight, setLaundryWeight] = useState('')
   const [laundryDanger, setLaundryDanger] = useState('Not Infeksius')
-  const [laundryOfficer, setLaundryOfficer] = useState('')
+  const [laundryOfficer, setLaundryOfficer] = useState<VerifiedOfficer | null>(null)
   const [laundryDate, setLaundryDate] = useState(todayISO())
   const [laundryBusy, setLaundryBusy] = useState(false)
 
@@ -131,27 +132,27 @@ export default function RoomDetailPage() {
     setLaundryOpen(true)
     setLaundryWeight('')
     setLaundryDanger('Not Infeksius')
-    setLaundryOfficer(user?.name || '')
+    setLaundryOfficer(null)
     setLaundryDate(todayISO())
   }
 
   const submitLaundry = async () => {
     const weight = parseFloat(laundryWeight)
     if (!(weight > 0)) return toast.warning('Isi berat cucian (kg) terlebih dahulu')
-    const officer = laundryOfficer.trim()
-    if (!officer) return toast.warning('Isi nama petugas terlebih dahulu')
+    if (!laundryOfficer?.name.trim()) return toast.warning('Verifikasi petugas terlebih dahulu')
     setLaundryBusy(true)
     try {
       const res = await doLaundryIn(selectedTags.map((t) => t.tag_id), {
         weight,
         danger: laundryDanger,
-        officer,
+        officer: laundryOfficer.name,
         date: laundryDate || undefined,
         room_id: id,
       })
       if (res.ok) {
         toast.success(res.data?.message || 'Berhasil dikirim ke laundry kotor')
         setLaundryOpen(false)
+        setLaundryOfficer(null)
         setSelTags(new Set())
         setSelAll(false)
         load()
@@ -495,12 +496,7 @@ export default function RoomDetailPage() {
                 </Field>
               </div>
               <Field label="Petugas">
-                <input
-                  value={laundryOfficer}
-                  onChange={(e) => setLaundryOfficer(e.target.value)}
-                  className="input"
-                  placeholder="Nama petugas"
-                />
+                <OfficerPinSelect onVerified={(o) => setLaundryOfficer(o)} />
               </Field>
               <Field label="Tanggal">
                 <input type="date" value={laundryDate} onChange={(e) => setLaundryDate(e.target.value)} className="input" />
@@ -510,9 +506,9 @@ export default function RoomDetailPage() {
               <button onClick={() => setLaundryOpen(false)} className="btn-secondary flex-1">Batal</button>
               <button
                 onClick={submitLaundry}
-                disabled={laundryBusy}
+                disabled={laundryBusy || !laundryOfficer}
                 className="btn flex-1 text-white font-medium"
-                style={{ backgroundColor: '#d35400' }}
+                style={{ backgroundColor: '#d35400', opacity: laundryBusy || !laundryOfficer ? 0.55 : 1 }}
               >
                 {laundryBusy ? 'Mengirim...' : 'Kirim Laundry Kotor'}
               </button>

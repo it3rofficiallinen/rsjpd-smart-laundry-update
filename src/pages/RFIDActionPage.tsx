@@ -14,6 +14,7 @@ import {
   sendTagsToWeb,
 } from '../services/rfidData'
 import { useAuth } from '../store/auth'
+import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 
 export default function RFIDActionPage() {
   const [tags, setTags] = useState<TagRow[]>([])
@@ -29,7 +30,8 @@ export default function RFIDActionPage() {
 
   const [roomId, setRoomId] = useState('')
   const [roomQuery, setRoomQuery] = useState('')
-  const [officer, setOfficer] = useState('')
+  const [roomOpen, setRoomOpen] = useState(false)
+  const [officer, setOfficer] = useState<VerifiedOfficer | null>(null)
   const [date, setDate] = useState(todayISO())
   const [weight, setWeight] = useState('0')
   const [danger, setDanger] = useState('Infeksius')
@@ -41,7 +43,8 @@ export default function RFIDActionPage() {
     setActionModal({ type, title, color })
     setRoomId('')
     setRoomQuery('')
-    setOfficer(user?.name || '')
+    setRoomOpen(false)
+    setOfficer(null)
     setDate(todayISO())
     setWeight('0')
     if ((type === 'storage-out' || type === 'laundry-in')) {
@@ -54,9 +57,10 @@ export default function RFIDActionPage() {
     if (!actionModal) return
     const selected = tags.filter((t) => t.epc && t.registered !== false).map((t) => t.epc)
     if (selected.length === 0) return toast.warning('Tidak ada tag yang valid')
+    if (needOfficer(actionModal.type) && !officer) return toast.warning('Verifikasi petugas terlebih dahulu')
     setBusy(true)
     try {
-      const common = { officer: officer || user?.name || '', date: date || undefined }
+      const common = { officer: officer?.name || '', date: date || undefined }
       let res: any = null
       switch (actionModal.type) {
         case 'storage-in':
@@ -92,6 +96,7 @@ export default function RFIDActionPage() {
       if (res?.ok) {
         toast.success(res.data?.message || 'Berhasil')
         setActionModal(null)
+        setOfficer(null)
         setReason('')
         setRoomId('')
         setWeight('')
@@ -275,7 +280,8 @@ export default function RFIDActionPage() {
                             setRoomQuery(e.target.value)
                             setRoomId('')
                           }}
-                          onFocus={() => setActionModal((m) => (m ? { ...m } : m))}
+                          onFocus={() => setRoomOpen(true)}
+                          onBlur={() => setTimeout(() => setRoomOpen(false), 150)}
                           placeholder="Cari / pilih ruangan tujuan..."
                           className="input pr-9"
                         />
@@ -283,31 +289,34 @@ export default function RFIDActionPage() {
                           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                         </svg>
                       </div>
-                      <div className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-menu overflow-hidden">
-                        <div className="max-h-48 overflow-y-auto">
-                          {filteredDestinationRooms.map((r) => (
-                            <button
-                              key={r.id_room}
-                              type="button"
-                              onClick={() => {
-                                setRoomId(String(r.id_room))
-                                setRoomQuery(r.room)
-                              }}
-                              className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-emerald-50/60 transition-colors"
-                            >
-                              {r.room}
-                            </button>
-                          ))}
+                      {roomOpen && (
+                        <div className="absolute z-20 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-menu overflow-hidden">
+                          <div className="max-h-48 overflow-y-auto">
+                            {filteredDestinationRooms.map((r) => (
+                              <button
+                                key={r.id_room}
+                                type="button"
+                                onClick={() => {
+                                  setRoomId(String(r.id_room))
+                                  setRoomQuery(r.room)
+                                  setRoomOpen(false)
+                                }}
+                                className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-emerald-50/60 transition-colors"
+                              >
+                                {r.room}
+                              </button>
+                            ))}
+                          </div>
+                          {filteredDestinationRooms.length === 0 && (
+                            <p className="text-xs text-gray-400 px-3 py-2">Tidak ditemukan</p>
+                          )}
                         </div>
-                        {filteredDestinationRooms.length === 0 && (
-                          <p className="text-xs text-gray-400 px-3 py-2">Tidak ditemukan</p>
-                        )}
-                      </div>
+                      )}
                     </div>
                   )}
                 </Field>
                 <Field label="Petugas">
-                  <input value={officer} onChange={(e) => setOfficer(e.target.value)} className="input" placeholder="Nama petugas" />
+                  <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
                 </Field>
                 <Field label="Tanggal">
                   <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" />
@@ -330,7 +339,7 @@ export default function RFIDActionPage() {
                   </Field>
                 </div>
                 <Field label="Petugas">
-                  <input value={officer} onChange={(e) => setOfficer(e.target.value)} className="input" placeholder="Nama petugas" />
+                  <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
                 </Field>
                 <Field label="Tanggal">
                   <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" />
@@ -347,7 +356,7 @@ export default function RFIDActionPage() {
             {actionModal.type === 'pemusnahan' && (
               <>
                 <Field label="Petugas">
-                  <input value={officer} onChange={(e) => setOfficer(e.target.value)} className="input" placeholder="Nama petugas" />
+                  <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
                 </Field>
                 <Field label="Alasan Pemusnahan">
                   <input value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="Alasan pemusnahan" />
@@ -370,9 +379,12 @@ export default function RFIDActionPage() {
               </button>
               <button
                 onClick={execute}
-                disabled={busy}
+                disabled={busy || (needOfficer(actionModal.type) && !officer)}
                 className="btn flex-1 text-white font-medium"
-                style={{ backgroundColor: actionModal.color }}
+                style={{
+                  backgroundColor: actionModal.color,
+                  opacity: busy || (needOfficer(actionModal.type) && !officer) ? 0.55 : 1,
+                }}
               >
                 {busy ? 'Memproses...' : 'Konfirmasi'}
               </button>
@@ -397,6 +409,10 @@ const EXCLUDED_ROOM_KEYWORDS = [
 function isExcludedRoom(name: string): boolean {
   const n = (name || '').toLowerCase()
   return EXCLUDED_ROOM_KEYWORDS.some((k) => n === k || n.includes(k))
+}
+
+function needOfficer(type: string): boolean {
+  return type === 'storage-out' || type === 'laundry-in' || type === 'pemusnahan'
 }
 
 function todayISO(date?: Date): string {

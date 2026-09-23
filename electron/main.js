@@ -14,6 +14,16 @@ const IPC = {
   READER_TAG: 'reader:tag',
   READER_CONNECTION: 'reader:connection',
   READER_BEEP: 'reader:beep',
+  READER_DETECT_ANTENNAS: 'reader:detect-antennas',
+  READER_ANTENNA_POWER: 'reader:antenna-power',
+  READER_RETURN_LOSS: 'reader:return-loss',
+  READER_INFO: 'reader:info',
+  READER_READ_TAG: 'reader:read-tag',
+  READER_WRITE_TAG: 'reader:write-tag',
+  READER_WRITE_EPC: 'reader:write-epc',
+  READER_KILL_TAG: 'reader:kill-tag',
+  READER_LOCK_TAG: 'reader:lock-tag',
+  READER_SAVE_FLASH: 'reader:save-flash',
   FILE_SAVE: 'file:save',
   AI_GET_CONFIG: 'ai:get-config',
   AI_SET_CONFIG: 'ai:set-config',
@@ -112,6 +122,18 @@ ipcMain.handle(IPC.READER_BEEP, () => {
   rfid.beep()
   return { ok: true }
 })
+
+ipcMain.handle(IPC.READER_DETECT_ANTENNAS, () => rfid.detectAntennas())
+ipcMain.handle(IPC.READER_ANTENNA_POWER, () => rfid.readAntennaPower())
+ipcMain.handle(IPC.READER_RETURN_LOSS, (_e, freqMhz) => rfid.measureReturnLoss(freqMhz))
+ipcMain.handle(IPC.READER_INFO, () => rfid.getReaderInfo())
+
+ipcMain.handle(IPC.READER_READ_TAG, (_e, opts) => rfid.readTag(opts || {}))
+ipcMain.handle(IPC.READER_WRITE_TAG, (_e, opts) => rfid.writeTag(opts || {}))
+ipcMain.handle(IPC.READER_WRITE_EPC, (_e, opts) => rfid.writeEpc(opts || {}))
+ipcMain.handle(IPC.READER_KILL_TAG, (_e, opts) => rfid.killTag(opts || {}))
+ipcMain.handle(IPC.READER_LOCK_TAG, (_e, opts) => rfid.lockTag(opts || {}))
+ipcMain.handle(IPC.READER_SAVE_FLASH, () => rfid.saveToFlash())
 
 ipcMain.handle(IPC.FILE_SAVE, async (_e, payload) => {
   const { defaultPath = 'download.xlsx', data } = payload || {}

@@ -16,7 +16,7 @@ export function clearApiCache(): void {
 
 export function resetApiClient() {
   http = axios.create({
-    timeout: 15000,
+    timeout: 120000,
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
