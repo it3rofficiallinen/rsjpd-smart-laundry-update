@@ -8,23 +8,28 @@ export interface ReaderConnectionInfo {
 }
 
 export interface ReaderSettings {
-  power: number
+  power: number[]
   session: number
   qValue: number
   target: number
+  fastFlag: number
   scanTime: number
   antennas: boolean[]
   beep: boolean
   region?: { band: number; maxIdx?: number; minIdx?: number } | null
   workMode?: number | null
   retryTimes?: number | null
-  drm?: boolean | null
+  drm?: number | null
   dwell?: { fccOnTime: number; s1Time?: number } | null
   intervalMs?: number | null
   mask?: { on?: boolean; mem?: number; addr?: string; len?: string; data?: string } | null
   tidRead?: boolean
   tidAdr?: number
   tidLen?: number
+  customFreqOn?: number
+  customFreq?: number
+  customFreqStart?: number
+  customFreqEnd?: number
 }
 
 export interface TagOperation {
@@ -46,24 +51,70 @@ export interface ReaderInfoResult {
   ok: boolean
   message?: string
   version?: string
+  versionHex?: string
   readerType?: number
+  readerTypeName?: string
+  rdVersion?: string
+  chipType?: string
+  antennaNum?: number
+  antennaNumDetected?: boolean
   protocol?: number
   dmaxfre?: number
   dminfre?: number
   power?: number
+  powerPerPort?: number[]
   scanTime?: number
   antenna?: number
-  beep?: number
+  beep?: boolean
+  outputRep?: number
+  checkAnt?: number
+}
+
+export interface ReaderIdentityResult {
+  ok: boolean
+  message?: string
+  serial: string
+  mac: string
+  rj45Mac: string
+  moduleVersion: string
+  temperature: number | null
+}
+
+export interface RegionResult {
+  ok: boolean
+  message?: string
+  band?: number
+  maxIdx?: number
+  minIdx?: number
+}
+
+export interface ReadParameterResult {
+  ok: boolean
+  message?: string
+  readMode?: number
+  tagType?: number
+  repCondition?: number
+  filterTime?: number
+  sessionId?: number
+  idSel?: number
+  addrFlag?: number
+  startAddr?: number
+  maskLen?: number
+  maskAddr?: string
 }
 
 export interface ReaderStatus {
   connected: boolean
-  portHandle: number
-  comAddr: number
-  ip: string
-  port: number
-  comPort: number
   scanning: boolean
+  /** Jumlah port asli hasil pembacaan ReaderType.ini (1/4/8/16). */
+  antennaNum?: number
+  antennaNumDetected?: boolean
+  /** Deprecated: nama lama, dipetakan ke antennaNum. */
+  antennaCount?: number
+  antennaPowers?: number[]
+  dllPath?: string
+  missingFunctions?: string[]
+  isStreamMode?: boolean
   settings: ReaderSettings
 }
 
@@ -78,19 +129,57 @@ export interface ElectronApi {
       baud?: number
     }) => Promise<{ ok: boolean; message?: string; code?: number }>
     disconnect: () => Promise<{ ok: boolean; message?: string }>
-    startScan: (target?: number) => Promise<{ ok: boolean; message?: string; code?: number }>
+    startScan: (target?: number) => Promise<{ ok: boolean; message?: string; antennaNum?: number }>
+    startStreamScan: (target?: number) => Promise<{ ok: boolean; message?: string }>
     stopScan: () => Promise<{ ok: boolean; message?: string }>
-    updateSettings: (settings: Partial<ReaderSettings>) => Promise<{ ok: boolean }>
+    updateSettings: (settings: Partial<ReaderSettings>) => Promise<{
+      ok: boolean
+      applied?: number | null
+      failed?: number
+      skipped?: number
+      message?: string
+    }>
+    applySettings: () => Promise<{
+      ok: boolean
+      failed?: number
+      applied?: number
+      skipped?: number
+      message?: string
+    }>
     beep: () => Promise<{ ok: boolean }>
-    detectAntennas: () => Promise<{ ok: boolean; active?: number[]; muxRet?: number[]; message?: string }>
-    readAntennaPower: () => Promise<{ ok: boolean; power?: number[]; length?: number; message?: string }>
+    detectAntennas: () => Promise<{
+      ok: boolean
+      active?: number[]
+      muxRet?: number[]
+      antennaNum?: number
+      message?: string
+    }>
+    readAntennaPower: () => Promise<{
+      ok: boolean
+      power?: number[]
+      length?: number
+      antennaNum?: number
+      message?: string
+    }>
     measureReturnLoss: (freqMhz?: number) => Promise<{
       ok: boolean
       freq?: number
+      antennaNum?: number
       results?: { ant: number; ret: number; loss: number | null }[]
       message?: string
     }>
     getReaderInfo: () => Promise<ReaderInfoResult>
+    getReaderIdentity: () => Promise<ReaderIdentityResult>
+    readRegion: () => Promise<RegionResult>
+    readReadParameter: () => Promise<ReadParameterResult>
+    readQs: () => Promise<{ ok: boolean; q?: number; session?: number; message?: string }>
+    readDrm: () => Promise<{ ok: boolean; drm?: number; message?: string }>
+    readDwellTime: () => Promise<{
+      ok: boolean
+      fccOnTime?: number
+      s1Time?: number
+      message?: string
+    }>
     readTag: (opts: TagOperation) => Promise<TagOpResult>
     writeTag: (opts: TagOperation) => Promise<TagOpResult>
     writeEpc: (opts: TagOperation) => Promise<TagOpResult>

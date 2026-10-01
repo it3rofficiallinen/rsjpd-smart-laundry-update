@@ -39,6 +39,10 @@ function hexValid(s: string): boolean {
   return /^[0-9a-fA-F]*$/.test(s) && s.length % 2 === 0
 }
 
+// Jumlah port dibatasi 16 (batas MAX_ANTENNAS di SDK) tapi tampilannya
+// mengikuti hasil deteksi ReaderType.ini / GetReaderInformation.
+const MAX_PORTS = 16
+
 export default function ReaderSettingsPage() {
   const [ip, setIp] = useState('192.168.0.250')
   const [port, setPort] = useState('27011')
@@ -48,12 +52,19 @@ export default function ReaderSettingsPage() {
   const [connected, setConnected] = useState(false)
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [antennas, setAntennas] = useState<boolean[]>(Array(16).fill(false))
-  const [power, setPower] = useState(30)
+  const [antennaCount, setAntennaCount] = useState(4)
+  const [antennaCountDetected, setAntennaCountDetected] = useState(false)
+  const [antennas, setAntennas] = useState<boolean[]>(Array(4).fill(false))
+  const [power, setPower] = useState<number[]>(Array(4).fill(27))
+  // Default mengikuti demo vendor: Q=6, scanTime=20, Target=0.
+  // Session 0 = S0, aplikasi yang memutar port satu per satu sehingga UI
+  // bisa menampilkan port mana tag ditemukan. Session 255/254/253 membuat
+  // reader yang meng-cycle semua port (InAnt diabaikan).
   const [session, setSession] = useState(0)
-  const [qValue, setQValue] = useState(4)
+  const [qValue, setQValue] = useState(6)
   const [target, setTarget] = useState(0)
-  const [scanTime, setScanTime] = useState(10)
+  const [fastFlag, setFastFlag] = useState(0)
+  const [scanTime, setScanTime] = useState(20)
   const [beep, setBeep] = useState(true)
   const [status, setStatus] = useState<any>(null)
 
@@ -77,9 +88,11 @@ export default function ReaderSettingsPage() {
   const [tidLen, setTidLen] = useState('6')
 
   const [info, setInfo] = useState<any>(null)
+  const [identity, setIdentity] = useState<any>(null)
   const [antPower, setAntPower] = useState<number[]>([])
   const [infoBusy, setInfoBusy] = useState(false)
   const [flashBusy, setFlashBusy] = useState(false)
+  const [applyBusy, setApplyBusy] = useState(false)
   const [rlFreq, setRlFreq] = useState('920.125')
   const [rlResults, setRlResults] = useState<any[] | null>(null)
   const [rlBusy, setRlBusy] = useState(false)
@@ -96,8 +109,26 @@ export default function ReaderSettingsPage() {
   const [opLockProtect, setOpLockProtect] = useState(2)
   const [lastTag, setLastTag] = useState('')
 
+  // Samakan panjang array UI dengan jumlah port yang terdeteksi supaya
+  // tidak pernah mengirim antena/daya lebih banyak dari yang dimiliki reader.
+  const fitLength = <T,>(arr: T[], len: number, fill: T): T[] => {
+    const next = arr.slice(0, len)
+    while (next.length < len) next.push(fill)
+    return next
+  }
+
   const buildSettingsPayload = () => {
-    const payload: any = { power, session, qValue, target, scanTime, antennas, beep }
+    const count = Math.max(1, Math.min(MAX_PORTS, antennaCount))
+    const payload: any = {
+      power: fitLength(power, count, 27),
+      session,
+      qValue,
+      target,
+      fastFlag,
+      scanTime,
+      antennas: fitLength(antennas, count, false),
+      beep,
+    }
     if (regionBand === 'custom' && regionCustomBand.trim() !== '') {
       payload.region = { band: Number(regionCustomBand), minIdx: Number(regionMinIdx), maxIdx: Number(regionMaxIdx) }
     } else if (regionBand !== '' && REGION_PRESETS.some((p) => p.band === Number(regionBand))) {
@@ -107,49 +138,55 @@ export default function ReaderSettingsPage() {
     }
     payload.workMode = workMode === '' ? null : Number(workMode)
     payload.retryTimes = retryTimes === '' ? null : Number(retryTimes)
-    payload.drm = drm === '' ? null : drm === '1'
+    payload.drm = drm === '' ? null : Number(drm)
     payload.intervalMs = intervalMs === '' ? null : Number(intervalMs)
     payload.dwell = dwellFcc === '' ? null : { fccOnTime: Number(dwellFcc), s1Time: Number(dwellS1) }
     payload.mask = maskOn
       ? { on: true, mem: maskMem, addr: maskAddr, len: maskLen, data: maskData }
       : { on: false }
-    payload.tidRead = tidRead
-    payload.tidAdr = Number(tidAdr) || 0
-    payload.tidLen = Number(tidLen) || 6
+    payload.tid = { read: tidRead, adr: Number(tidAdr) || 0, len: Number(tidLen) || 6 }
     return payload
   }
 
   const refresh = async () => {
     const s = await RfidReaderService.getStatus().catch(() => null)
-    if (s) {
-      setStatus(s)
-      setConnected(!!s.connected)
-      if (s.connected) {
-        if (s.comPort > 0) {
-          setUseCom(true)
-          setComPort(String(s.comPort))
-        } else {
-          setUseCom(false)
-          setIp(s.ip)
-          setPort(String(s.port))
-        }
-        if (s.settings) {
-          setAntennas([...s.settings.antennas])
-          setPower(s.settings.power)
-          setSession(s.settings.session)
-          setQValue(s.settings.qValue)
-          setTarget(s.settings.target)
-          setScanTime(s.settings.scanTime)
-          setBeep(s.settings.beep)
-          const r = s.settings.region
-          if (r && typeof r.band === 'number') setRegionBand(String(r.band))
-          if (typeof s.settings.workMode === 'number') setWorkMode(String(s.settings.workMode))
-          if (typeof s.settings.retryTimes === 'number') setRetryTimes(String(s.settings.retryTimes))
-          if (typeof s.settings.drm === 'boolean') setDrm(s.settings.drm ? '1' : '0')
-          if (typeof s.settings.intervalMs === 'number') setIntervalMs(String(s.settings.intervalMs))
-        }
-      }
+    if (!s) return
+    setStatus(s)
+    setConnected(!!s.connected)
+
+    // Core mengirim `antennaNum` (jumlah port asli dari ReaderType.ini).
+    // `settings.antennas` SELALU panjang 16 karena itu ukuran buffer
+    // maksimum, bukan jumlah port - jadi tidak boleh dipakai di sini.
+    const detected = s.antennaNum || s.antennaCount || 4
+    setAntennaCount(Math.max(1, Math.min(MAX_PORTS, detected)))
+    setAntennaCountDetected(!!s.antennaNumDetected)
+
+    if (!s.connected) return
+
+    if (s.comPort > 0) {
+      setUseCom(true)
+      setComPort(String(s.comPort))
+    } else {
+      setUseCom(false)
+      setIp(s.ip)
+      setPort(String(s.port))
     }
+
+    const cfg = s.settings || {}
+    setAntennas(fitLength(cfg.antennas || [], detected, false))
+    const pw = Array.isArray(cfg.power) ? cfg.power : [cfg.power ?? 27]
+    setPower(fitLength(pw, detected, pw[0] ?? 27))
+    setSession(cfg.session ?? 0)
+    setQValue(cfg.qValue ?? 6)
+    setTarget(cfg.target ?? 0)
+    setFastFlag(cfg.fastFlag ?? 0)
+    setScanTime(cfg.scanTime ?? 20)
+    setBeep(!!cfg.beep)
+    if (cfg.region && typeof cfg.region.band === 'number') setRegionBand(String(cfg.region.band))
+    if (typeof cfg.workMode === 'number') setWorkMode(String(cfg.workMode))
+    if (typeof cfg.retryTimes === 'number') setRetryTimes(String(cfg.retryTimes))
+    if (typeof cfg.drm === 'number') setDrm(String(cfg.drm))
+    if (typeof cfg.intervalMs === 'number') setIntervalMs(String(cfg.intervalMs))
   }
 
   useEffect(() => {
@@ -181,7 +218,8 @@ export default function ReaderSettingsPage() {
       } else {
         toast.error(res.message || 'Gagal terhubung')
       }
-      refresh()
+      await refresh()
+      if (res.ok) await readInfo()
     } finally {
       setBusy(false)
     }
@@ -190,16 +228,34 @@ export default function ReaderSettingsPage() {
   const disconnect = async () => {
     await RfidReaderService.disconnect()
     toast.info('Reader terputus')
-    refresh()
+    setIdentity(null)
+    await refresh()
   }
 
   const save = async () => {
     setSaving(true)
     try {
-      await RfidReaderService.updateSettings(buildSettingsPayload())
-      toast.success('Pengaturan reader disimpan')
+      const res = await RfidReaderService.updateSettings(buildSettingsPayload())
+      if (!res.ok) toast.error(res.message || 'Reader menolak sebagian parameter')
+      else if (res.message) toast.success(res.message)
+      else toast.success('Pengaturan reader disimpan')
+      await refresh()
     } finally {
       setSaving(false)
+    }
+  }
+
+  // Kirim seluruh parameter ke modul reader dalam satu waktu (versi ini
+  // memanggil SetOnce sehingga setting tidak bolak-balik seperti dulu).
+  const applyToReader = async () => {
+    setApplyBusy(true)
+    try {
+      const res = await RfidReaderService.applySettings()
+      if (res.ok) toast.success(res.message || 'Parameter diterapkan ke reader')
+      else toast.error(res.message || 'Gagal menerapkan parameter')
+      await refresh()
+    } finally {
+      setApplyBusy(false)
     }
   }
 
@@ -207,12 +263,42 @@ export default function ReaderSettingsPage() {
     setAntennas((prev) => prev.map((v, idx) => (idx === i ? !v : v)))
   }
 
+  const setPortPower = (i: number, value: number) => {
+    setPower((prev) => {
+      const next = prev.slice()
+      next[i] = value
+      return next
+    })
+  }
+
+  const setAllPower = (value: number) => {
+    setPower((prev) => prev.map(() => value))
+  }
+
   const readInfo = async () => {
     setInfoBusy(true)
     try {
-      const res = await RfidReaderService.getReaderInfo()
+      const [res, id] = await Promise.all([
+        RfidReaderService.getReaderInfo(),
+        RfidReaderService.getReaderIdentity(),
+      ])
       setInfo(res.ok ? res : null)
-      if (!res.ok) toast.error(res.message || 'Gagal baca info reader')
+      setIdentity(id.ok ? id : null)
+      if (res.ok) {
+        if (res.antennaNum) {
+          setAntennaCount(Math.max(1, Math.min(MAX_PORTS, res.antennaNum)))
+          setAntennaCountDetected(!!res.antennaNumDetected)
+        }
+        if (typeof res.scanTime === 'number' && res.scanTime > 0) setScanTime(res.scanTime)
+        if (typeof res.beep === 'boolean') setBeep(res.beep)
+        if (Array.isArray(res.powerPerPort) && res.powerPerPort.length) {
+          setAntPower(res.powerPerPort)
+          const count = res.antennaNum || antennaCount
+          setPower(fitLength(res.powerPerPort, count, 27))
+        }
+      } else {
+        toast.error(res.message || 'Gagal baca info reader')
+      }
     } finally {
       setInfoBusy(false)
     }
@@ -222,7 +308,11 @@ export default function ReaderSettingsPage() {
     const res = await RfidReaderService.readAntennaPower()
     if (res.ok) {
       setAntPower(res.power || [])
-      toast.success('Daya antena terbaca')
+      // Daya nyata per port ikutsinkron ke form supaya tidak menebak.
+      const count = res.antennaNum || antennaCount
+      const read = fitLength(res.power || [], count, 0)
+      setPower((prev) => fitLength(prev, count, 27).map((v, i) => (read[i] > 0 ? read[i] : v)))
+      toast.success(`Daya ${count} port antena terbaca`)
     } else {
       toast.error(res.message || 'Gagal baca daya antena')
     }
@@ -261,11 +351,14 @@ export default function ReaderSettingsPage() {
         toast.warning('Tidak ada port antena yang diakui reader. Cek kabel antena.')
         return
       }
-      const next = Array(16).fill(false)
+      const count = Math.max(1, Math.min(MAX_PORTS, res.antennaNum || antennaCount))
+      setAntennaCount(count)
+      const next = Array(count).fill(false)
       activeP.forEach((i: number) => {
-        if (i >= 0 && i < 16) next[i] = true
+        if (i >= 0 && i < count) next[i] = true
       })
       setAntennas(next)
+      setPower((prev) => fitLength(prev, count, 27))
       await RfidReaderService.updateSettings({ antennas: next })
       toast.success(`Antena aktif: ${activeP.map((i: number) => `ANT ${i + 1}`).join(', ')}`)
     } finally {
@@ -381,6 +474,19 @@ export default function ReaderSettingsPage() {
         <ReaderBadge connected={connected} />
       </div>
 
+      {status?.dllPath && (
+        <div className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-xs text-gray-500">
+          <p>
+            SDK: <span className="font-mono text-gray-700">{status.dllPath}</span>
+          </p>
+          {Array.isArray(status.missingFunctions) && status.missingFunctions.length > 0 && (
+            <p className="mt-1 text-amber-600">
+              Fungsi tidak tersedia di SDK ini (dilewati): {status.missingFunctions.join(', ')}
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Connection */}
         <div className="card p-5">
@@ -493,14 +599,16 @@ export default function ReaderSettingsPage() {
             <div className="mt-4 rounded-xl bg-gray-50 border border-gray-100 px-4 py-3 text-xs space-y-1.5">
               <p className="text-gray-700">
                 Versi: <span className="font-mono font-medium">{info.version || '-'}</span>
+                {info.rdVersion ? ` (${info.rdVersion})` : ''}
               </p>
               <p className="text-gray-700">
-                Tipe: <span className="font-mono font-medium">{info.readerType}</span> · Protokol:{' '}
+                Tipe: <span className="font-mono font-medium">{info.readerType}</span>
+                {info.readerTypeName ? ` · ${info.readerTypeName}` : ''} · Protokol:{' '}
                 <span className="font-mono font-medium">{info.protocol}</span>
               </p>
               <p className="text-gray-700">
-                Frek: <span className="font-mono font-medium">{info.dminfre}</span>–{info.dmaxfre} · Power:{' '}
-                {info.power} dBm
+                Frekuensi: <span className="font-mono font-medium">{info.dminfre}</span>–{info.dmaxfre} · Daya:{' '}
+                <span className="font-mono font-medium">{info.power}</span> dBm
               </p>
               <p className="text-gray-700">
                 Scan:{' '}
@@ -508,8 +616,43 @@ export default function ReaderSettingsPage() {
                   {info.scanTime}s
                 </span>{' '}
                 · Ant:{' '}
-                <span className="font-mono font-medium">{info.antenna}</span> · Beep:{' '}
-                {info.beep ? 'Aktif' : 'Mati'}
+                <span className="font-mono font-medium">{info.antenna}</span> · Beep: {info.beep ? 'Aktif' : 'Mati'}
+              </p>
+              <p className="text-gray-700 pt-1 border-t border-gray-200/70">
+                Port antena:{' '}
+                <span className="font-mono font-medium">{info.antennaNum}</span>{' '}
+                {info.antennaNumDetected ? (
+                  <span className="text-emerald-600">(terdeteksi otomatis)</span>
+                ) : (
+                  <span className="text-amber-600">(default, tipe reader tidak ada di ReaderType.ini)</span>
+                )}
+              </p>
+              {info.chipType && (
+                <p className="text-gray-700">
+                  Chip: <span className="font-mono font-medium">{info.chipType}</span>
+                </p>
+              )}
+            </div>
+          )}
+
+          {identity && (
+            <div className="mt-3 rounded-xl bg-white border border-gray-200 px-4 py-3 text-xs space-y-1.5">
+              <p className="text-gray-700 font-semibold">Identitas Perangkat</p>
+              <p className="text-gray-600">
+                Serial: <span className="font-mono text-gray-800">{identity.serial || '-'}</span>
+              </p>
+              <p className="text-gray-600">
+                MAC modul: <span className="font-mono text-gray-800">{identity.mac || '-'}</span>
+              </p>
+              <p className="text-gray-600">
+                MAC RJ45: <span className="font-mono text-gray-800">{identity.rj45Mac || '-'}</span>
+              </p>
+              <p className="text-gray-600">
+                Versi modul: <span className="font-mono text-gray-800">{identity.moduleVersion || '-'}</span>
+              </p>
+              <p className="text-gray-600">
+                Suhu: <span className="font-mono text-gray-800">{identity.temperature ?? '-'}</span>
+                {identity.temperature !== null && identity.temperature !== undefined ? ' °C' : ''}
               </p>
             </div>
           )}
@@ -558,23 +701,34 @@ export default function ReaderSettingsPage() {
         <div className="lg:col-span-2 space-y-5">
           {/* Antennas */}
           <div className="card p-5">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center justify-between mb-1">
               <h2 className="font-semibold text-gray-800">Antena</h2>
               <div className="flex gap-2">
-                <button onClick={() => setAntennas(Array(16).fill(true))} className="text-xs text-emerald-600 font-medium hover:underline">
+                <button
+                  onClick={() => setAntennas(Array(antennaCount).fill(true))}
+                  className="text-xs text-emerald-600 font-medium hover:underline"
+                >
                   Semua
                 </button>
-                <button onClick={() => setAntennas(Array(16).fill(false))} className="text-xs text-gray-400 font-medium hover:underline">
+                <button
+                  onClick={() => setAntennas(Array(antennaCount).fill(false))}
+                  className="text-xs text-gray-400 font-medium hover:underline"
+                >
                   Kosong
                 </button>
               </div>
             </div>
+            <p className="text-xs text-gray-400 mb-4">
+              {antennaCountDetected
+                ? `Jumlah port terdeteksi otomatis dari tipe reader: ${antennaCount} port.`
+                : `Tipe reader belum terbaca, memakai default ${antennaCount} port. Tekan "Info Reader" setelah terhubung.`}
+            </p>
             <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-              {antennas.map((on, i) => (
+              {antennas.slice(0, antennaCount).map((on, i) => (
                 <button
                   key={i}
                   onClick={() => toggleAntenna(i)}
-                  className={`relative flex items-center justify-center aspect-square rounded-lg border text-xs font-semibold transition-all ${
+                  className={`relative flex flex-col items-center justify-center aspect-square rounded-lg border text-xs font-semibold transition-all ${
                     on
                       ? 'border-primary bg-emerald-50 text-primary shadow-sm'
                       : 'border-gray-200 text-gray-400 hover:border-gray-300'
@@ -587,24 +741,75 @@ export default function ReaderSettingsPage() {
             </div>
           </div>
 
+          {/* Daya per port */}
+          <div className="card p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-semibold text-gray-800">Daya per Antena (dBm)</h2>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setAllPower(Number((document.getElementById('bulk-power') as HTMLInputElement)?.value ?? 27))}
+                  className="text-xs text-emerald-600 font-medium hover:underline"
+                >
+                  Terapkan semua
+                </button>
+                <input
+                  id="bulk-power"
+                  type="number"
+                  min={0}
+                  max={33}
+                  defaultValue={27}
+                  className="input w-20 text-xs py-1"
+                  title="Nilai untuk semua port"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {power.slice(0, antennaCount).map((p, i) => (
+                <div key={i} className={`rounded-lg border p-3 ${antennas[i] ? 'border-emerald-200 bg-emerald-50/40' : 'border-gray-200'}`}>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-semibold text-gray-600">ANT {i + 1}</span>
+                    {antPower[i] !== undefined && (
+                      <span className="text-[10px] text-gray-400">terbaca: {antPower[i]} dBm</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={0}
+                      max={33}
+                      value={p}
+                      onChange={(e) => setPortPower(i, Number(e.target.value))}
+                      className="flex-1 accent-primary"
+                    />
+                    <span className="text-sm font-mono w-8 text-right">{p}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-amber-600 mt-3">Maks 33 dBm (batas hardware reader ini). Daya 0 = port dimatikan.</p>
+          </div>
+
           {/* Params */}
           <div className="card p-5">
             <h2 className="font-semibold text-gray-800 mb-4">Parameter Inventori</h2>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-              <div>
-                <Slider label="Power (dBm)" value={power} min={0} max={33} onChange={setPower} />
-                <p className="text-xs text-amber-600 mt-1">Maks 33 dBm (batas hardware reader ini).</p>
-              </div>
               <Param label="Q Value" value={qValue} min={0} max={15} onChange={setQValue} />
               <Param label="Scan Time (s)" value={scanTime} min={1} max={60} onChange={setScanTime} />
               <div>
                 <label className="label">Session</label>
                 <select value={session} onChange={(e) => setSession(Number(e.target.value))} className="input">
-                  <option value={0}>S0</option>
-                  <option value={1}>S1</option>
-                  <option value={2}>S2</option>
-                  <option value={3}>S3</option>
+                  <option value={0}>S0 - app putar tiap port</option>
+                  <option value={1}>S1 - app putar tiap port</option>
+                  <option value={2}>S2 - app putar tiap port</option>
+                  <option value={3}>S3 - app putar tiap port</option>
+                  <option value={255}>255 - reader putar semua port</option>
+                  <option value={254}>254 - mode cepat (profile)</option>
+                  <option value={253}>253 - mode cepat (profile)</option>
                 </select>
+                <p className="text-xs text-gray-500 mt-1">
+                  S0-S3: aplikasi mengirim perintah per port (otomatis). 253/254/255: reader yang
+                  meng-cycle sendiri, nomor port dari frame data.
+                </p>
               </div>
               <div>
                 <label className="label">Target</label>
@@ -613,6 +818,13 @@ export default function ReaderSettingsPage() {
                   <option value={1}>B</option>
                   <option value={2}>AB</option>
                   <option value={3}>B A</option>
+                </select>
+              </div>
+              <div>
+                <label className="label">Mode Fast Inventory</label>
+                <select value={fastFlag} onChange={(e) => setFastFlag(Number(e.target.value))} className="input">
+                  <option value={0}>Normal (lambat, stabil)</option>
+                  <option value={1}>Fast (lebih cepat)</option>
                 </select>
               </div>
               <div>
@@ -626,6 +838,18 @@ export default function ReaderSettingsPage() {
                   {beep ? 'Aktif' : 'Mati'}
                 </button>
               </div>
+            </div>
+            <div className="flex items-center gap-3 mt-4 pt-4 border-t border-gray-100">
+              <button
+                onClick={applyToReader}
+                disabled={!connected || applyBusy}
+                className="btn-secondary text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {applyBusy ? 'Menerapkan...' : 'Terapkan ke reader (SetOnce)'}
+              </button>
+              <p className="text-xs text-gray-400">
+                Mengirim ulang seluruh parameter sekaligus; inventory lama di reader dihentikan lebih dulu.
+              </p>
             </div>
           </div>
 
@@ -939,36 +1163,6 @@ export default function ReaderSettingsPage() {
           </div>
         </div>
       </div>
-    </div>
-  )
-}
-
-function Slider({
-  label,
-  value,
-  min,
-  max,
-  onChange,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  onChange: (v: number) => void
-}) {
-  return (
-    <div>
-      <label className="label">
-        {label}: <span className="font-semibold text-gray-800">{value}</span>
-      </label>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-emerald-600"
-      />
     </div>
   )
 }

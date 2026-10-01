@@ -413,7 +413,10 @@ export default function DashboardPage() {
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-gray-500">Antena</span>
                       <span className="font-medium text-gray-700">
-                        {readerInfo.settings?.antennas?.filter(Boolean).length || 0} dari 16
+                        {Array.from({ length: readerInfo.antennaNum || 4 }, (_, i) => i).filter(
+                          (i) => readerInfo.settings?.antennas?.[i],
+                        ).length}{' '}
+                        dari {readerInfo.antennaNum || 4}
                       </span>
                     </div>
                   </div>

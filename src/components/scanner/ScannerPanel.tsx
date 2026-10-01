@@ -335,12 +335,22 @@ export default function ScannerPanel({
             {scanning ? 'Meng-scan...' : connected ? 'Reader terhubung' : 'Simulasi'}
           </span>
 
-          <span className="text-xs text-gray-500 ml-auto tabular-nums">
-            <span className="font-semibold text-gray-800">{counter}</span> tag ter-scan
+          <div className="ml-auto flex items-center gap-3">
             {unregisteredCount > 0 && (
-              <span className="text-red-500 font-medium"> · {unregisteredCount} belum terdaftar</span>
+              <span className="text-xs text-red-500 font-medium tabular-nums">
+                {unregisteredCount} belum terdaftar
+              </span>
             )}
-          </span>
+            <div className="flex items-baseline gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/20">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-primary/80 leading-none">
+                Total
+              </span>
+              <span className="text-4xl font-bold leading-none text-primary tabular-nums tracking-tight">
+                {counter}
+              </span>
+              <span className="text-xs font-semibold text-primary/80 leading-none">tag</span>
+            </div>
+          </div>
         </div>
 
         {/* Manual EPC entry */}

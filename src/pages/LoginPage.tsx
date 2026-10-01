@@ -23,7 +23,7 @@ export default function LoginPage() {
 
     setLoading(true)
     try {
-      ApiService.setBaseUrl(server.trim())
+      Config.setApiBaseUrl(server.trim())
       const res = await login(email.trim(), password)
       if (res.ok) {
         toast.success(`Selamat datang, ${res.data?.data?.user?.name || ''}`.trim())

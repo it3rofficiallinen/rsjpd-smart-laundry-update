@@ -8,8 +8,10 @@ const IPC = {
   READER_CONNECT: 'reader:connect',
   READER_DISCONNECT: 'reader:disconnect',
   READER_START_SCAN: 'reader:start-scan',
+  READER_START_STREAM_SCAN: 'reader:start-stream-scan',
   READER_STOP_SCAN: 'reader:stop-scan',
   READER_SETTINGS: 'reader:settings',
+  READER_APPLY_SETTINGS: 'reader:apply-settings',
   READER_LOG: 'reader:log',
   READER_TAG: 'reader:tag',
   READER_CONNECTION: 'reader:connection',
@@ -18,6 +20,12 @@ const IPC = {
   READER_ANTENNA_POWER: 'reader:antenna-power',
   READER_RETURN_LOSS: 'reader:return-loss',
   READER_INFO: 'reader:info',
+  READER_IDENTITY: 'reader:identity',
+  READER_REGION: 'reader:region',
+  READER_READ_PARAMETER: 'reader:read-parameter',
+  READER_QS: 'reader:qs',
+  READER_DRM: 'reader:drm',
+  READER_DWELL: 'reader:dwell',
   READER_READ_TAG: 'reader:read-tag',
   READER_WRITE_TAG: 'reader:write-tag',
   READER_WRITE_EPC: 'reader:write-epc',
@@ -80,12 +88,12 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
-  rfid.disconnect()
+  rfid.shutdown()
   if (process.platform !== 'darwin') app.quit()
 })
 
 app.on('before-quit', () => {
-  rfid.disconnect()
+  rfid.shutdown()
 })
 
 // --- IPC ---
@@ -93,30 +101,43 @@ ipcMain.handle(IPC.READER_STATUS, () => rfid.getStatus())
 
 ipcMain.handle(IPC.READER_CONNECT, (_e, opts) => {
   send(IPC.READER_CONNECTION, { connected: false, busy: true })
-  const result = rfid.connect(opts)
-  send(IPC.READER_CONNECTION, { connected: result.ok, message: result.message, busy: false })
-  return result
+  return rfid.connect(opts).then((result) => {
+    send(IPC.READER_CONNECTION, { connected: result.ok, message: result.message, busy: false })
+    return result
+  })
 })
 
 ipcMain.handle(IPC.READER_DISCONNECT, () => {
-  const result = rfid.disconnect()
-  send(IPC.READER_CONNECTION, { connected: false, message: result.message, busy: false })
-  return result
+  return rfid.disconnect().then((result) => {
+    send(IPC.READER_CONNECTION, { connected: false, message: result.message, busy: false })
+    return result
+  })
 })
 
-ipcMain.handle(IPC.READER_START_SCAN, (_e, target) => {
-  const result = rfid.startScan(target)
-  send(IPC.READER_CONNECTION, { scanning: result.ok })
-  return result
-})
+ipcMain.handle(IPC.READER_START_SCAN, (_e, target) =>
+  rfid.startScan(target).then((result) => {
+    send(IPC.READER_CONNECTION, { scanning: result.ok, message: result.message })
+    return result
+  }),
+)
 
-ipcMain.handle(IPC.READER_STOP_SCAN, () => {
-  const result = rfid.stopScan()
-  send(IPC.READER_CONNECTION, { scanning: false })
-  return result
-})
+ipcMain.handle(IPC.READER_START_STREAM_SCAN, (_e, target) =>
+  rfid.startStreamScan(target).then((result) => {
+    send(IPC.READER_CONNECTION, { scanning: result.ok, message: result.message })
+    return result
+  }),
+)
+
+ipcMain.handle(IPC.READER_STOP_SCAN, () =>
+  rfid.stopScan().then((result) => {
+    send(IPC.READER_CONNECTION, { scanning: false, message: result.message })
+    return result
+  }),
+)
 
 ipcMain.handle(IPC.READER_SETTINGS, (_e, settings) => rfid.updateSettings(settings))
+
+ipcMain.handle(IPC.READER_APPLY_SETTINGS, () => rfid.applySettings())
 
 ipcMain.handle(IPC.READER_BEEP, () => {
   rfid.beep()
@@ -127,6 +148,12 @@ ipcMain.handle(IPC.READER_DETECT_ANTENNAS, () => rfid.detectAntennas())
 ipcMain.handle(IPC.READER_ANTENNA_POWER, () => rfid.readAntennaPower())
 ipcMain.handle(IPC.READER_RETURN_LOSS, (_e, freqMhz) => rfid.measureReturnLoss(freqMhz))
 ipcMain.handle(IPC.READER_INFO, () => rfid.getReaderInfo())
+ipcMain.handle(IPC.READER_IDENTITY, () => rfid.getReaderIdentity())
+ipcMain.handle(IPC.READER_REGION, () => rfid.readRegion())
+ipcMain.handle(IPC.READER_READ_PARAMETER, () => rfid.readReadParameter())
+ipcMain.handle(IPC.READER_QS, () => rfid.readQs())
+ipcMain.handle(IPC.READER_DRM, () => rfid.readDrm())
+ipcMain.handle(IPC.READER_DWELL, () => rfid.readDwellTime())
 
 ipcMain.handle(IPC.READER_READ_TAG, (_e, opts) => rfid.readTag(opts || {}))
 ipcMain.handle(IPC.READER_WRITE_TAG, (_e, opts) => rfid.writeTag(opts || {}))

@@ -28,11 +28,8 @@ export function resetApiClient() {
     (res) => res,
     (err) => {
       const message = err?.response?.data?.message || err?.message || 'Terjadi kesalahan jaringan'
-      if (err?.code === 'ERR_NETWORK') {
-        toast.error('Tidak dapat terhubung ke server. Periksa alamat server & pastikan backend berjalan.')
-        return Promise.reject({ message, status: 0 })
-      }
-      return Promise.reject({ message, status: err?.response?.status })
+      // Jangan tampilkan toast di sini — biarkan caller (mis. login) yang handle
+      return Promise.reject({ message, status: err?.response?.status ?? (err?.code === 'ERR_NETWORK' ? 0 : undefined) })
     },
   )
 

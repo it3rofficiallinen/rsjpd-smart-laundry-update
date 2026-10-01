@@ -1,5 +1,15 @@
+const STORAGE_KEY_API_URL = 'rsjpd.api_base_url'
+
+function loadApiBaseUrl(): string {
+  if (typeof window !== 'undefined') {
+    const saved = localStorage.getItem(STORAGE_KEY_API_URL)
+    if (saved) return saved
+  }
+  return 'http://localhost:8000'
+}
+
 export const Config = {
-  ApiBaseUrl: 'http://localhost:8000',
+  ApiBaseUrl: loadApiBaseUrl(),
   AuthToken: 'Token bccdbfb11f4ba0444ae5a3c14bed382543928793',
   UserId: null as string | null,
   UserName: null as string | null,
@@ -69,6 +79,13 @@ export const Config = {
     this.UserEmail = null
     this.UserAccess = null
     this.HospitalId = null
+  },
+
+  setApiBaseUrl(url: string) {
+    this.ApiBaseUrl = url.replace(/\/$/, '')
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(STORAGE_KEY_API_URL, this.ApiBaseUrl)
+    }
   },
 }
 
