@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import RfidReaderService from '../services/rfid'
+import { loadReaderProfile, saveReaderProfile } from '../services/readerProfile'
 import { ReaderBadge } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { TagEvent } from '../types/ipc'
@@ -44,27 +45,28 @@ function hexValid(s: string): boolean {
 const MAX_PORTS = 16
 
 export default function ReaderSettingsPage() {
-  const [ip, setIp] = useState('192.168.0.250')
-  const [port, setPort] = useState('27011')
+  const [ip, setIp] = useState('192.168.1.123')
+  const [port, setPort] = useState('6000')
   const [useCom, setUseCom] = useState(false)
   const [comPort, setComPort] = useState('1')
   const [baud, setBaud] = useState('57600')
   const [connected, setConnected] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [profileSavedAtBusy, setProfileSavedAtBusy] = useState(false)
+  const [profileSavedAt, setProfileSavedAt] = useState('')
   const [saving, setSaving] = useState(false)
   const [antennaCount, setAntennaCount] = useState(4)
   const [antennaCountDetected, setAntennaCountDetected] = useState(false)
-  const [antennas, setAntennas] = useState<boolean[]>(Array(4).fill(false))
-  const [power, setPower] = useState<number[]>(Array(4).fill(27))
-  // Default mengikuti demo vendor: Q=6, scanTime=20, Target=0.
-  // Session 0 = S0, aplikasi yang memutar port satu per satu sehingga UI
-  // bisa menampilkan port mana tag ditemukan. Session 255/254/253 membuat
-  // reader yang meng-cycle semua port (InAnt diabaikan).
+  // Default: hanya Antena 1 aktif (match RS UMUM)
+  const [antennas, setAntennas] = useState<boolean[]>([true, false, false, false])
+  // Power default 33 dBm (fallback, akan diupdate dari reader saat konek)
+  const [power, setPower] = useState<number[]>([33, 33, 33, 33])
+  // Match RS UMUM: Q=4, scanTime=10, target=0, session=0
   const [session, setSession] = useState(0)
-  const [qValue, setQValue] = useState(6)
+  const [qValue, setQValue] = useState(4)
   const [target, setTarget] = useState(0)
   const [fastFlag, setFastFlag] = useState(0)
-  const [scanTime, setScanTime] = useState(20)
+  const [scanTime, setScanTime] = useState(10)
   const [beep, setBeep] = useState(true)
   const [status, setStatus] = useState<any>(null)
 
@@ -120,7 +122,7 @@ export default function ReaderSettingsPage() {
   const buildSettingsPayload = () => {
     const count = Math.max(1, Math.min(MAX_PORTS, antennaCount))
     const payload: any = {
-      power: fitLength(power, count, 27),
+      power: fitLength(power, count, 33),
       session,
       qValue,
       target,
@@ -174,13 +176,13 @@ export default function ReaderSettingsPage() {
 
     const cfg = s.settings || {}
     setAntennas(fitLength(cfg.antennas || [], detected, false))
-    const pw = Array.isArray(cfg.power) ? cfg.power : [cfg.power ?? 27]
-    setPower(fitLength(pw, detected, pw[0] ?? 27))
+    const pw = Array.isArray(cfg.power) ? cfg.power : [cfg.power ?? 33]
+    setPower(fitLength(pw, detected, pw[0] ?? 33))
     setSession(cfg.session ?? 0)
-    setQValue(cfg.qValue ?? 6)
+    setQValue(cfg.qValue ?? 4)
     setTarget(cfg.target ?? 0)
     setFastFlag(cfg.fastFlag ?? 0)
-    setScanTime(cfg.scanTime ?? 20)
+    setScanTime(cfg.scanTime ?? 10)
     setBeep(!!cfg.beep)
     if (cfg.region && typeof cfg.region.band === 'number') setRegionBand(String(cfg.region.band))
     if (typeof cfg.workMode === 'number') setWorkMode(String(cfg.workMode))
@@ -190,6 +192,19 @@ export default function ReaderSettingsPage() {
   }
 
   useEffect(() => {
+    // Isi form dari default tersimpan supaya tidak perlu ketik ulang.
+    const saved = loadReaderProfile()
+    if (saved) {
+      setIp(saved.ip)
+      setPort(String(saved.port))
+      setUseCom(saved.useCom)
+      setComPort(String(saved.comPort))
+      setBaud(String(saved.baud))
+      setAntennas(fitLength(saved.antennas, Math.max(antennaCount, saved.antennas.length), false))
+      setPower(fitLength(saved.power, Math.max(antennaCount, saved.power.length), 33))
+      setBeep(saved.beep)
+      setProfileSavedAt(saved.savedAt)
+    }
     refresh()
     const offConnection = RfidReaderService.onConnection((i: any) => {
       if (i.connected !== undefined) setConnected(i.connected)
@@ -198,9 +213,13 @@ export default function ReaderSettingsPage() {
     const offTag = RfidReaderService.onTag((t: TagEvent) => {
       if (t.epc) setLastTag(t.epc)
     })
+    const offAntennas = (RfidReaderService as any).onAntennas?.(() => {
+      refresh()
+    })
     return () => {
       offConnection()
       offTag()
+      offAntennas?.()
     }
   }, [])
 
@@ -230,6 +249,38 @@ export default function ReaderSettingsPage() {
     toast.info('Reader terputus')
     setIdentity(null)
     await refresh()
+  }
+
+  // Simpan koneksi + status antena sebagai default. Setelah ini aplikasi
+  // connect otomatis dan menyalakan antena yang sama tiap kali dibuka.
+  const saveAsDefault = async () => {
+    setProfileSavedAtBusy(true)
+    try {
+      const profile = saveReaderProfile({
+        ip: ip.trim(),
+        port: Number(port) || 6000,
+        useCom,
+        comPort: Number(comPort) || 1,
+        baud: Number(baud) || 57600,
+        antennas: fitLength(antennas, antennaCount, false),
+        power: fitLength(power, antennaCount, 33),
+        beep,
+      })
+      setProfileSavedAt(profile.savedAt)
+
+      // Kalau reader sudah terhubung, langsung terapkan agar sama persis.
+      if (connected) {
+        await RfidReaderService.updateSettings({
+          antennas: profile.antennas,
+          power: profile.power,
+          beep: profile.beep,
+        })
+        if (profile.beep) await RfidReaderService.beep().catch(() => undefined)
+      }
+      toast.success('Default tersimpan. Selanjutnya connect & antena otomatis.')
+    } finally {
+      setProfileSavedAtBusy(false)
+    }
   }
 
   const save = async () => {
@@ -548,6 +599,15 @@ export default function ReaderSettingsPage() {
                 {busy ? 'Menghubungkan...' : 'Hubungkan Reader'}
               </button>
             )}
+
+            <button onClick={saveAsDefault} disabled={profileSavedAtBusy} className="btn-ghost w-full">
+              {profileSavedAtBusy ? 'Menyimpan...' : 'Simpan sebagai default (auto-connect)'}
+            </button>
+            <p className="text-[11px] text-gray-400 leading-relaxed">
+              Simpan sekali di sini, selanjutnya aplikasi otomatis connect ke reader ini dan
+              menyalakan antena yang aktif — tidak perlu connect atau cek antena lagi.
+              {profileSavedAt && <span className="block mt-1 text-gray-300">Terakhir disimpan: {profileSavedAt}</span>}
+            </p>
           </div>
 
           {status && (
@@ -747,7 +807,7 @@ export default function ReaderSettingsPage() {
               <h2 className="font-semibold text-gray-800">Daya per Antena (dBm)</h2>
               <div className="flex items-center gap-3">
                 <button
-                  onClick={() => setAllPower(Number((document.getElementById('bulk-power') as HTMLInputElement)?.value ?? 27))}
+                  onClick={() => setAllPower(Number((document.getElementById('bulk-power') as HTMLInputElement)?.value ?? 20))}
                   className="text-xs text-emerald-600 font-medium hover:underline"
                 >
                   Terapkan semua
@@ -757,7 +817,7 @@ export default function ReaderSettingsPage() {
                   type="number"
                   min={0}
                   max={33}
-                  defaultValue={27}
+                  defaultValue={33}
                   className="input w-20 text-xs py-1"
                   title="Nilai untuk semua port"
                 />

@@ -4,6 +4,20 @@ import { Config } from '../config/config'
 import { toast } from '../components/ui/toast'
 import { logActivity, classifyLevel, ActivitySource, ActivityLevel } from '../store/activityLog'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { loadReaderProfile, ReaderProfile } from './readerProfile'
+
+// Kirim status antennas + daya per port dari profil tersimpan ke reader.
+async function applyAntennaProfile(profile: ReaderProfile): Promise<void> {
+  try {
+    await RfidReaderService.updateSettings({
+      antennas: profile.antennas,
+      power: profile.power,
+      beep: profile.beep,
+    })
+  } catch (e: any) {
+    dispatchLog(`Gagal menerapkan profil antena: ${e?.message || e}`)
+  }
+}
 
 type LogCallback = (msg: string) => void
 type TagCallback = (tag: TagEvent) => void
@@ -15,6 +29,7 @@ let simTimer: any = null
 const tagCallbacks = new Set<TagCallback>()
 const logCallbacks = new Set<LogCallback>()
 const connectionCallbacks = new Set<ConnectionCallback>()
+const antennaCallbacks = new Set<(info: any) => void>()
 
 let platformWarned = false
 let nativePlugin: any = null
@@ -62,6 +77,17 @@ function dispatchConnection(info: any) {
   connectionCallbacks.forEach((cb) => cb(info))
 }
 
+function dispatchAntennas(info: any) {
+  const active = Array.isArray(info?.active) ? info.active : []
+  const total = info?.antennaNum ?? active.length
+  if (active.length > 0) {
+    logActivity('success', 'reader', `Auto-detek antena: ${active.length}/${total} port aktif`)
+  } else {
+    logActivity('info', 'reader', `Auto-detek antena: tidak ada kartu saat probe, ${total} port diaktifkan`)
+  }
+  antennaCallbacks.forEach((cb) => cb(info))
+}
+
 function setupListeners() {
   if (electronApi) {
     electronApi.reader.onLog(dispatchLog)
@@ -74,6 +100,7 @@ function setupListeners() {
       if (tag) dispatchTag(tag)
     })
     nativePlugin.addListener('connection', (event: any) => dispatchConnection(event))
+    nativePlugin.addListener('antennas', (event: any) => dispatchAntennas(event))
   }
 }
 
@@ -160,6 +187,37 @@ export const RfidReaderService = {
   async beep(): Promise<void> {
     if (electronApi) await electronApi.reader.beep()
     else if (nativePlugin) await nativePlugin.beep()
+  },
+
+  /**
+   * Auto-connect reader memakai profil tersimpan (di-set sekali lewat
+   * Halaman Reader Settings). Setelah terhubung, setting antena tersimpan
+   * langsung dikirim ke reader supaya tidak perlu menyalakan antena manual.
+   */
+  async autoConnect(): Promise<{ ok: boolean; message?: string }> {
+    const profile = loadReaderProfile()
+    if (!profile) {
+      return { ok: false, message: 'Profil reader belum disimpan' }
+    }
+
+    // Sudah terhubung? Cukup terapkan setting antena, tidak connect ulang.
+    const current = await this.getStatus().catch(() => null)
+    if (current?.connected) {
+      await applyAntennaProfile(profile)
+      return { ok: true, message: 'Reader sudah terhubung, antena diterapkan' }
+    }
+
+    const res = await this.connect(
+      profile.useCom
+        ? { useCom: true, comPort: profile.comPort, baud: profile.baud }
+        : { useCom: false, ip: profile.ip, port: profile.port },
+    )
+    if (!res.ok) return res
+
+    await applyAntennaProfile(profile)
+    // Bunyi "tit" konfirmasi reader sudah siap dipakai tanpa/settings ulang.
+    if (profile.beep) await this.beep().catch(() => undefined)
+    return { ok: true, message: res.message || 'Reader terhubung otomatis' }
   },
 
   async detectAntennas(): Promise<any> {
@@ -275,6 +333,11 @@ export const RfidReaderService = {
   onConnection(cb: ConnectionCallback) {
     connectionCallbacks.add(cb)
     return () => connectionCallbacks.delete(cb)
+  },
+
+  onAntennas(cb: (info: any) => void) {
+    antennaCallbacks.add(cb)
+    return () => antennaCallbacks.delete(cb)
   },
 }
 

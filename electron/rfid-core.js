@@ -40,11 +40,11 @@ const DEFAULT_NET = { ip: '192.168.1.123', port: 6000 }
 // sebelumnya) tidak pernah dikirim demo vendor dan reader menolak dengan
 // 0xEE "Return Command Error".
 const VENDOR_DEFAULTS = {
-  power: 30,
-  qValue: 6,
+  power: 33,
+  qValue: 4,
   session: 0,
   target: 0,
-  scanTime: 20,
+  scanTime: 10,
   fastFlag: 0,
   beep: true,
   powerOnce: true,
@@ -69,9 +69,10 @@ function sessionIsReaderMultiplexed(session) {
 }
 
 function defaultAntennas() {
-  const a = new Array(MAX_ANTENNAS).fill(false)
-  a[2] = true
-  return a
+  // Semua port aktif secara default. Deteksi return loss saat connect yang
+  //_then mempersempit ke port yang benar-benar tersambung, supaya tidak ada
+  // port terkunci 0 dBm hanya karena default lama.
+  return new Array(MAX_ANTENNAS).fill(true)
 }
 
 // Kode balik perintah, persis mengikuti GetReturnCodeDesc() demo vendor
@@ -248,6 +249,9 @@ const state = {
   streamMode: false,
   readerType: 0,
   version: '',
+  // Port hasil deteksi return loss saat connect terakhir.
+  detectedAntennas: [],
+  connectedAt: 0,
   onTagCallback: null,
   onLogCallback: null,
   settings: {
@@ -719,11 +723,88 @@ function detectAntennaNum() {
     }
 
     probeMaxSettablePorts()
+    detectConnectedAntennasOnConnect()
     return true
   } catch (e) {
     log(`Gagal mendeteksi jumlah antena: ${e.message}`)
     return false
   }
+}
+
+function freqBytes(khz) {
+  return new Uint8Array([
+    (khz >>> 24) & 0xff,
+    (khz >>> 16) & 0xff,
+    (khz >>> 8) & 0xff,
+    khz & 0xff,
+  ])
+}
+
+/**
+ * Auto-deteksi port tersambung saat connect.
+ * 1. Coba return loss (non-destruktif, cepat).
+ * 2. Kalau return loss tidak terbaca - yang terjadi di UHF7182M -, fallback
+ *    ke probe Inventory_G2 per port. Probe mengubah daya sementara, jadi
+ *    hanya dipakai sebagai jalur kedua dan daya asli dikembalikan.
+ */
+function detectConnectedAntennasOnConnect() {
+  const viaReturnLoss = detectConnectedAntennas()
+  if (viaReturnLoss.length > 0) return viaReturnLoss
+
+  const probed = probeActiveAntennas()
+  if (probed.active.length === 0) {
+    log('Tidak ada port tersambung terdeteksi - semua port tetap diaktifkan')
+    return []
+  }
+  for (let i = 0; i < MAX_ANTENNAS; i++) state.settings.antennas[i] = probed.active.includes(i)
+  state.detectedAntennas = probed.active.slice()
+  log(`Deteksi probe saat connect: port tersambung ${probed.active.map((p) => p + 1).join(', ')}`)
+  return probed.active
+}
+
+/**
+ * Deteksi port antena yang benar-benar tersambung lewat return loss.
+ * Non-destruktif: daya reader tidak diubah, jadi setting reader tetap utuh.
+ * Ambang >= 3 dB berarti port tersambung (ambang yang sama dengan RS UMUM).
+ */
+function detectConnectedAntennas() {
+  const declared = Math.max(1, Math.min(MAX_ANTENNAS, state.antennaNum || 1))
+  state.detectedAntennas = []
+  if (!fns.MeasureReturnLoss) {
+    log('MeasureReturnLoss tidak tersedia di SDK ini - pakai semua port')
+    return []
+  }
+  const found = []
+  for (let p = 0; p < declared; p++) {
+    const addr = [state.comAddr]
+    const out = [0]
+    try {
+      const ret = call('MeasureReturnLoss', addr, freqBytes(920750), p, out, state.portHandle)
+      state.comAddr = addr[0]
+      const db = out[0] & 0xff
+      log(`Deteksi return loss port ${p + 1}: ret=0x${(ret === null ? -1 : ret).toString(16)}, nilai=${db}`)
+      if (ret !== null && (ret & 0xff) === 0x00 && db >= 3) {
+        found.push(p)
+      }
+    } catch (e) {
+      /* port ini tidak bisa diukur, lewati */
+    }
+  }
+  if (found.length === 0) {
+    log('Return loss tidak terbaca di semua port')
+    return []
+  }
+  const list = found.map((p) => p + 1)
+  for (let i = 0; i < MAX_ANTENNAS; i++) state.settings.antennas[i] = found.includes(i)
+  state.detectedAntennas = found.slice()
+  log(`Deteksi return loss: port ${list.join(', ')} tersambung`)
+  return found
+}
+
+function detectedAntennaNote() {
+  const d = state.detectedAntennas
+  if (!d || d.length === 0) return ''
+  return ` - port tersambung: ${d.map((p) => p + 1).join(', ')}`
 }
 
 function connect(opts) {
@@ -761,14 +842,16 @@ function connect(opts) {
 
   log(`Terhubung: ${useCom ? `COM${comPort}@${baud}` : `${ip}:${port}`} (handle=${state.portHandle}, addr=0x${state.comAddr.toString(16)})`)
   detectAntennaNum()
+  state.connectedAt = Date.now()
 
   const applied = applySettings()
   return {
     ok: true,
-    message: `Reader terhubung (${antennaCount()} port antena)`,
+    message: `${antennaCount()} port antena${detectedAntennaNote()}`,
     portHandle: state.portHandle,
     antennaNum: state.antennaNum,
     antennaNumDetected: state.antennaNumDetected,
+    detectedAntennas: state.detectedAntennas,
     readerType: state.readerType,
     version: state.version,
     settings: applied,
@@ -1042,11 +1125,22 @@ function updateSettings(incoming) {
   if (!incoming) return state.connected ? applySettings() : { ok: true, applied: null }
 
   if (Array.isArray(incoming.antennas)) {
-    const next = new Array(MAX_ANTENNAS).fill(false)
-    for (let i = 0; i < Math.min(MAX_ANTENNAS, incoming.antennas.length); i++) {
-      next[i] = !!incoming.antennas[i]
+    // Saat renderer selesai connect ia langsung mengirim payload lengkap, dan
+    // isinya masih pilihan antena LAMA (umumnya hanya ANT1). Dalam masa
+    // tenggang ini pilihan hasil deteksi return loss yang dipakai, supaya
+    // antena tersambung tidak tertimpa. Setelah masa tenggang habis, pilihan
+    // user (centang/uncheck) tetap dihormati seperti biasa.
+    const withinConnectWindow =
+      state.connectedAt && Date.now() - state.connectedAt < 8000 && state.detectedAntennas && state.detectedAntennas.length > 0
+    if (withinConnectWindow) {
+      log('Pilihan antena dari UI diabaikan sesaat, memakai hasil deteksi port tersambung')
+    } else {
+      const next = new Array(MAX_ANTENNAS).fill(false)
+      for (let i = 0; i < Math.min(MAX_ANTENNAS, incoming.antennas.length); i++) {
+        next[i] = !!incoming.antennas[i]
+      }
+      s.antennas = next
     }
-    s.antennas = next
   }
   if (incoming.power !== undefined) s.power = normalizePowers(incoming.power, MAX_ANTENNAS)
 
@@ -1500,21 +1594,43 @@ async function measureReturnLoss(freqMhz) {
 
 async function detectAntennas() {
   if (!state.connected || !lib) return { ok: false, message: 'Reader tidak terhubung' }
+
+  // Jalur cepat dan non-destruktif: ukur return loss per port. Daya reader
+  // tidak diubah sama sekali, jadi setting yang sudah rapi tetap utuh.
+  const viaReturnLoss = detectConnectedAntennas()
+  if (viaReturnLoss.length > 0) {
+    return { ok: true, active: viaReturnLoss, method: 'return-loss', antennaNum: antennaCount() }
+  }
+
   return pauseScan(() => {
-    const addr = [state.comAddr]
-    const s = state.settings
-    const q = Math.max(0, Math.min(15, Number(s.qValue) || 6)) & 0xff
-    // Probe satu port wajib Session 0..3 + FastFlag 1. Session 253/254/255
-    // membuat reader mengabaikan InAnt dan memutar semua port sendiri,
-    // sehingga hasil probe per-port tidak valid (Form1.cs:2739-2762).
-    const st = Math.max(1, Math.min(50, Math.round(Number(s.scanTime) || 20))) & 0xff
-    const powers = normalizePowers(s.power, antennaCount())
-    // Tes port butuh daya minimal 1 dBm, jadi 0 (dimatikan) dinaikkan.
-    const probePower = Math.max(1, Math.min(MAX_POWER_DBM, Math.max(...powers) || 27))
-    const total = antennaCount()
-    const epcBuf = new Uint8Array(52000)
-    const active = []
-    const muxRet = []
+    const probed = probeActiveAntennas()
+    return {
+      ok: true,
+      active: probed.active,
+      antennaNum: antennaCount(),
+      powerLen: probed.powerLen,
+      method: 'probe',
+    }
+  })
+}
+
+// Probe memakai Inventory_G2 per port untuk mencari port yang benar-benar
+// tersambung. Metode ini mengubah daya sementara sehingga harus mengembalikan
+// daya asli reader setelah selesai.
+function probeActiveAntennas() {
+  const addr = [state.comAddr]
+  const s = state.settings
+  const q = Math.max(0, Math.min(15, Number(s.qValue) || 6)) & 0xff
+  // Probe satu port wajib Session 0..3 + FastFlag 1. Session 253/254/255
+  // membuat reader mengabaikan InAnt dan memutar semua port sendiri,
+  // sehingga hasil probe per-port tidak valid (Form1.cs:2739-2762).
+  const st = Math.max(1, Math.min(50, Math.round(Number(s.scanTime) || 20))) & 0xff
+  const powers = normalizePowers(s.power, antennaCount())
+  // Tes port butuh daya minimal 1 dBm, jadi 0 (dimatikan) dinaikkan.
+  const probePower = Math.max(1, Math.min(MAX_POWER_DBM, Math.max(...powers) || 27))
+  const total = antennaCount()
+  const epcBuf = new Uint8Array(52000)
+  const active = []
 
     // Panjang SetAntennaPower harus yang diterima firmware. UHF3180M
     // hanya menerima len 1 atau len 4 (len 2/8/16 -> 0xFD, len 3/5/6 ->
@@ -1538,7 +1654,6 @@ async function detectAntennas() {
     }
 
     for (let i = 0; i < total; i++) {
-      muxRet.push(-1)
       const pa = new Uint8Array(MAX_ANTENNAS)
       pa[i] = (probePower & 0x7f) | 0x80
       call('SetAntennaPower', addr, pa, powerLen, state.portHandle)
@@ -1567,8 +1682,9 @@ async function detectAntennas() {
     }
     call('SetAntennaPower', addr, restore, powerLen, state.portHandle)
     state.comAddr = addr[0]
-    return { ok: true, active, muxRet, antennaNum: total, powerLen }
-  })
+    for (let i = 0; i < MAX_ANTENNAS; i++) s.antennas[i] = active.includes(i)
+    log(`Deteksi probe: port tersambung ${active.map((p) => p + 1).join(', ') || '(tidak ada)'}`)
+    return { active, powerLen }
 }
 
 function readAntennaPower() {

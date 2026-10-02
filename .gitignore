@@ -1,6 +1,9 @@
 node_modules/
 release/
+release-build/
 dist/
 resources/
 *.log
 .DS_Store
+jdk17.zip
+jdk-17.0.12+7/

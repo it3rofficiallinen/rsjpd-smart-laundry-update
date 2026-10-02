@@ -77,6 +77,63 @@ async function createWindow() {
 
   rfid.setLogCallback((msg) => send(IPC.READER_LOG, msg))
   rfid.setTagCallback((tag) => send(IPC.READER_TAG, tag))
+
+  // Konek reader otomatis begitu window siap, pakai IP/port terakhir yang
+  // berhasil dipakai supaya tidak perlu klik "Hubungkan" tiap aplikasi dibuka.
+  mainWindow.webContents.once('did-finish-load', () => {
+    setTimeout(autoConnectReader, 800)
+  })
+}
+
+// IP/port terakhir yang berhasil, disimpan di userData Electron.
+function readerPrefsPath() {
+  try {
+    return path.join(app.getPath('userData'), 'reader-prefs.json')
+  } catch {
+    return null
+  }
+}
+
+function loadReaderPrefs() {
+  const file = readerPrefsPath()
+  if (!file) return { ip: '192.168.1.123', port: 6000 }
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return {
+      ip: raw.ip || '192.168.1.123',
+      port: Number(raw.port) || 6000,
+    }
+  } catch {
+    return { ip: '192.168.1.123', port: 6000 }
+  }
+}
+
+function saveReaderPrefs(prefs) {
+  const file = readerPrefsPath()
+  if (!file) return
+  try {
+    fs.writeFileSync(file, JSON.stringify(prefs, null, 2))
+  } catch (e) {
+    console.error('Gagal menyimpan prefs reader:', e.message)
+  }
+}
+
+async function autoConnectReader() {
+  const prefs = loadReaderPrefs()
+  send(IPC.READER_CONNECTION, { connected: false, busy: true })
+  const result = await rfid.connect({ ip: prefs.ip, port: prefs.port, useCom: false })
+  send(IPC.READER_CONNECTION, {
+    connected: !!result.ok,
+    message: result.message,
+    busy: false,
+  })
+  if (result.ok) {
+    saveReaderPrefs(prefs)
+    console.log('Auto-connect reader berhasil:', prefs.ip + ':' + prefs.port)
+  } else {
+    console.log('Auto-connect reader gagal:', result.message)
+  }
+  return result
 }
 
 app.whenReady().then(() => {
@@ -103,6 +160,9 @@ ipcMain.handle(IPC.READER_CONNECT, (_e, opts) => {
   send(IPC.READER_CONNECTION, { connected: false, busy: true })
   return rfid.connect(opts).then((result) => {
     send(IPC.READER_CONNECTION, { connected: result.ok, message: result.message, busy: false })
+    if (result.ok && opts && opts.ip && !opts.useCom) {
+      saveReaderPrefs({ ip: opts.ip, port: Number(opts.port) || 6000 })
+    }
     return result
   })
 })

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom'
+import { Routes, Route, Navigate } from 'react-router-dom'
 import LoginPage from './pages/LoginPage'
 import MainLayout from './components/layout/MainLayout'
 import DashboardPage from './pages/DashboardPage'
@@ -14,6 +14,7 @@ import TagLookupPage from './pages/TagLookupPage'
 import RecordPage from './pages/RecordPage'
 import KirimKembaliPage from './pages/KirimKembaliPage'
 import ActivityPage from './pages/ActivityPage'
+import ProfilePage from './pages/ProfilePage'
 import { useAuth } from './store/auth'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -23,8 +24,6 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  const { user } = useAuth()
-
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
@@ -48,6 +47,8 @@ export default function App() {
         <Route path="record" element={<RecordPage />} />
         <Route path="kirim-kembali" element={<KirimKembaliPage />} />
         <Route path="activity" element={<ActivityPage />} />
+        <Route path="ai" element={<ActivityPage view="ai" />} />
+        <Route path="profile" element={<ProfilePage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

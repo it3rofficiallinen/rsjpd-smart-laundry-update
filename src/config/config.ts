@@ -5,19 +5,20 @@ function loadApiBaseUrl(): string {
     const saved = localStorage.getItem(STORAGE_KEY_API_URL)
     if (saved) return saved
   }
-  return 'http://localhost:8000'
+  // Default to empty - user must configure via settings
+  return ''
 }
 
 export const Config = {
   ApiBaseUrl: loadApiBaseUrl(),
-  AuthToken: 'Token bccdbfb11f4ba0444ae5a3c14bed382543928793',
+  AuthToken: '',
   UserId: null as string | null,
   UserName: null as string | null,
   UserEmail: null as string | null,
   UserAccess: null as number | null,
   HospitalId: null as string | null,
 
-  // Inventory parameters
+  // Inventory parameters (match RS UMUM defaults)
   Session: 0,
   QValue: 4,
   Target: 0,
@@ -79,6 +80,7 @@ export const Config = {
     this.UserEmail = null
     this.UserAccess = null
     this.HospitalId = null
+    this.AuthToken = ''
   },
 
   setApiBaseUrl(url: string) {

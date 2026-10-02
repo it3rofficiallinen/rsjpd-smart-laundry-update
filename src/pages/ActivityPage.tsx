@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   useActivityLog,
   clearActivity,
@@ -49,9 +50,10 @@ const fmtEntry = (e: ActivityEntry) =>
 
 let msgId = 1
 
-export default function ActivityPage() {
+export default function ActivityPage({ view = 'log' }: { view?: 'log' | 'ai' }) {
   const logs = useActivityLog()
   const toast = useToast()
+  const navigate = useNavigate()
 
   const [filter, setFilter] = useState<'all' | ActivityLevel>('all')
   const [query, setQuery] = useState('')
@@ -196,23 +198,53 @@ export default function ActivityPage() {
   return (
     <div className="h-full flex flex-col gap-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-xl font-semibold text-gray-800 flex items-center gap-2">
-            <IconTerminal className="w-6 h-6 text-primary" />
-            Aktivitas & AI
+            {view === 'ai' ? (
+              <>
+                <IconSparkles className="w-6 h-6 text-primary" />
+                Sistem AI
+              </>
+            ) : (
+              <>
+                <IconTerminal className="w-6 h-6 text-primary" />
+                Aktivitas Log
+              </>
+            )}
           </h1>
-          <p className="text-sm text-gray-500 mt-0.5">Terminal aktivitas aplikasi + asisten AI untuk analisa error</p>
+          <p className="text-sm text-gray-500 mt-0.5">
+            {view === 'ai'
+              ? 'Asisten AI untuk menganalisa error dan aktivitas aplikasi'
+              : 'Terminal aktivitas aplikasi — semua catatan reader, scan, dan sistem'}
+          </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
-          <span className="px-2.5 py-1 rounded-full bg-gray-100 text-gray-500 font-medium">
-            {logs.length} catatan
-          </span>
+          <button
+            onClick={() => navigate(view === 'ai' ? '/activity' : '/ai')}
+            className="btn-secondary !px-3 !py-1.5 text-xs flex items-center gap-1.5"
+          >
+            {view === 'ai' ? (
+              <>
+                <IconTerminal className="w-3.5 h-3.5" /> Log
+              </>
+            ) : (
+              <>
+                <IconSparkles className="w-3.5 h-3.5" /> Sistem AI
+              </>
+            )}
+          </button>
+          {view === 'log' && (
+            <span className="px-2.5 py-1 rounded-full bg-gray-100 text-gray-500 font-medium">
+              {logs.length} catatan
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-4">
+      <div className="flex-1 min-h-0 grid grid-cols-1 gap-4">
         {/* ---------- Terminal ---------- */}
+        {view === 'log' && (
         <section className="card min-h-0 flex flex-col overflow-hidden">
           <div className="flex items-center gap-2 px-4 py-2.5 bg-[#1e2430] border-b border-black/40">
             <span className="w-3 h-3 rounded-full bg-red-400" />
@@ -297,8 +329,10 @@ export default function ActivityPage() {
             )}
           </div>
         </section>
+        )}
 
         {/* ---------- AI Chat ---------- */}
+        {view === 'ai' && (
         <section className="card min-h-0 flex flex-col overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
@@ -424,6 +458,7 @@ export default function ActivityPage() {
             <p className="text-[11px] text-gray-400 mt-1.5">Enter kirim · Shift+Enter baris baru</p>
           </div>
         </section>
+        )}
       </div>
 
       {/* ---------- Settings modal ---------- */}
