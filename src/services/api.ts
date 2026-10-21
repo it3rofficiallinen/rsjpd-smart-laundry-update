@@ -2,6 +2,7 @@ import axios, { AxiosInstance, AxiosRequestConfig } from 'axios'
 import { Config } from '../config/config'
 import { ApiResult } from '../types'
 import { toast } from '../components/ui/toast'
+import { useAuth } from '../store/auth'
 
 let http: AxiosInstance
 
@@ -20,16 +21,24 @@ export function resetApiClient() {
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
-      Authorization: Config.AuthToken,
     },
   })
 
   http.interceptors.response.use(
     (res) => res,
     (err) => {
-      const message = err?.response?.data?.message || err?.message || 'Terjadi kesalahan jaringan'
+      const rawMessage = err?.response?.data?.message
+      const message = rawMessage || err?.message || 'Terjadi kesalahan jaringan'
+      const status = err?.response?.status ?? (err?.code === 'ERR_NETWORK' ? 0 : undefined)
+
+      // Hanya 401 "Unauthenticated" dari Sanctum yang berarti token hilang/kadaluarsa.
+      // 401 dari login/PIN yang salah tidak boleh menghapus sesi yang sedang aktif.
+      if (status === 401 && typeof rawMessage === 'string' && rawMessage.toLowerCase().startsWith('unauthenticated')) {
+        useAuth.getState().clear()
+      }
+
       // Jangan tampilkan toast di sini — biarkan caller (mis. login) yang handle
-      return Promise.reject({ message, status: err?.response?.status ?? (err?.code === 'ERR_NETWORK' ? 0 : undefined) })
+      return Promise.reject({ message, status })
     },
   )
 
@@ -44,11 +53,10 @@ function base(): string {
 
 function headers(extra?: Record<string, string>): Record<string, string> {
   const h: Record<string, string> = {
-    Authorization: Config.AuthToken,
     'Content-Type': 'application/json',
     Accept: 'application/json',
   }
-  if (Config.UserId) h['X-USER-ID'] = String(Config.UserId)
+  if (Config.AuthToken) h.Authorization = Config.AuthToken
   if (extra) Object.assign(h, extra)
   return h
 }

@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/store/auth'
-import { apiGet, apiPostForm } from '@/services/api'
-import { getRoleLabel } from '@/services/auth'
+import { apiGet, apiPut } from '@/services/api'
+import { getRoleLabel, logout } from '@/services/auth'
 import { ReaderBadge } from '@/components/ui/badges'
 import RfidReaderService from '@/services/rfid'
 import { useToast } from '@/components/ui/toast'
@@ -21,7 +21,7 @@ import { useIsAndroid } from '@/hooks/usePlatform'
 
 export default function ProfilePage() {
   const navigate = useNavigate()
-  const { user, clear } = useAuth()
+  const { user } = useAuth()
   const isAndroid = useIsAndroid()
   const toast = useToast()
 
@@ -36,8 +36,8 @@ export default function ProfilePage() {
   useEffect(() => {
     const loadProfile = async () => {
       try {
-        const res = await apiGet('/api/user/profile')
-        if (res?.data) setProfile(res.data)
+        const res = await apiGet<{ status: string; data: { user: any } }>('/api/users/me')
+        if (res.ok && res.data?.data?.user) setProfile(res.data.data.user)
       } catch {
         /* ignore */
       }
@@ -84,11 +84,25 @@ export default function ProfilePage() {
       toast.error('Password minimal 6 karakter')
       return
     }
+    const id = profile?.id_user || user?.id_user
+    if (!id) {
+      toast.error('Data pengguna tidak ditemukan')
+      return
+    }
+
     setSaving(true)
     try {
-      await apiPostForm('/api/user/change-password', { name: form.name, password: form.password })
+      const res = await apiPut(`/api/auth/profile/${id}`, {
+        name: form.name,
+        password: form.password,
+      })
+      if (!res.ok) throw new Error(res.message || 'Gagal mengubah password')
+
       toast.success('Password diperbarui. Silakan login ulang.')
       setModal(null)
+      // Server mencabut semua token setelah password berubah.
+      useAuth.getState().clear()
+      navigate('/login')
     } catch (e: any) {
       toast.error(e.message || 'Gagal mengubah password')
     } finally {
@@ -96,8 +110,8 @@ export default function ProfilePage() {
     }
   }
 
-  function doLogout() {
-    clear()
+  async function doLogout() {
+    await logout()
     navigate('/login')
   }
 

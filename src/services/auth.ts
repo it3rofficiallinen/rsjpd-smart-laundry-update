@@ -7,6 +7,8 @@ export interface LoginResponse {
   status: string
   message?: string
   data: {
+    token?: string
+    token_type?: string
     user: {
       id_user: number
       name: string
@@ -21,7 +23,7 @@ export interface LoginResponse {
 export async function login(email: string, password: string): Promise<ApiResult<LoginResponse>> {
   const url = `${ApiService.getBaseUrl()}/api/auth/login`
   const res = await apiPost<LoginResponse>(url, { email, password })
-  if (res.ok && res.data?.status === 'success' && res.data.data?.user) {
+  if (res.ok && res.data?.status === 'success' && res.data.data?.user && res.data.data.token) {
     const u = res.data.data.user
     const user: UserModel = {
       id_user: u.id_user,
@@ -31,14 +33,19 @@ export async function login(email: string, password: string): Promise<ApiResult<
       hospital: u.hospital,
     }
     Config.ApiBaseUrl = ApiService.getBaseUrl()
-    useAuth.getState().setUser(user, Config.AuthToken)
+    // setUser juga memasang Authorization: Bearer <token> ke Config.
+    useAuth.getState().setUser(user, res.data.data.token)
     return { ok: true, data: res.data }
   }
   return { ok: false, message: res.data?.message || res.message || 'Login gagal' }
 }
 
-export function logout() {
-  useAuth.getState().clear()
+export async function logout() {
+  try {
+    await apiPost('/api/auth/logout')
+  } finally {
+    useAuth.getState().clear()
+  }
 }
 
 export function getRoleLabel(access?: number): string {

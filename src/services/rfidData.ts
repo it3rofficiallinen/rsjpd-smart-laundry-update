@@ -263,7 +263,7 @@ export async function adminUpdateTag(
   data: { room_id?: number; statusItem_id?: string },
 ): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/admin/update-tag`
-  const res = await apiPost(url, { tag_id: tagId, user_access: Config.UserAccess, ...data })
+  const res = await apiPost(url, { tag_id: tagId, ...data })
   clearApiCache()
   return res
 }
@@ -272,7 +272,7 @@ export async function adminUpdateRoom(
   data: { room_id: number; room?: string },
 ): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/admin/update-room`
-  const res = await apiPost(url, { user_access: Config.UserAccess, ...data })
+  const res = await apiPost(url, { ...data })
   clearApiCache()
   return res
 }

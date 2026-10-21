@@ -11,17 +11,26 @@ interface AuthState {
   isAdmin: () => boolean
 }
 
+/**
+ * Sinkronkan state auth ke Config global yang dipakai axios.
+ * Config.AuthToken menyimpan header lengkap "Bearer <token>".
+ */
+function applySession(user: UserModel, token: string | null) {
+  Config.UserId = String(user.id_user)
+  Config.UserName = user.name
+  Config.UserEmail = user.email
+  Config.UserAccess = user.access
+  Config.HospitalId = user.hospital
+  Config.AuthToken = token ? `Bearer ${token}` : ''
+}
+
 export const useAuth = create<AuthState>()(
   persist(
     (set, get) => ({
       user: null,
       token: null,
       setUser: (user, token) => {
-        Config.UserId = String(user.id_user)
-        Config.UserName = user.name
-        Config.UserEmail = user.email
-        Config.UserAccess = user.access
-        Config.HospitalId = user.hospital
+        applySession(user, token)
         set({ user, token })
       },
       clear: () => {
@@ -33,6 +42,14 @@ export const useAuth = create<AuthState>()(
         return access === 0 || access === 1
       },
     }),
-    { name: 'smart-laundry-auth' },
+    {
+      name: 'smart-laundry-auth',
+      // Saat aplikasi dibuka ulang, token dari localStorage dipasang kembali ke Config.
+      onRehydrateStorage: () => (state) => {
+        if (state?.user) {
+          applySession(state.user, state.token)
+        }
+      },
+    },
   ),
 )

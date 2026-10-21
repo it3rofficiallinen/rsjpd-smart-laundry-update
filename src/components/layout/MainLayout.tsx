@@ -15,7 +15,7 @@ import {
   IconSparkles,
 } from '../icons'
 import { ReaderBadge } from '../ui/badges'
-import { getRoleLabel } from '../../services/auth'
+import { getRoleLabel, logout } from '../../services/auth'
 import RfidReaderService from '../../services/rfid'
 import { toast } from '../ui/toast'
 import logo from '../../assets/rsjpharkit.png'
@@ -82,7 +82,7 @@ export default function MainLayout() {
   const profileRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, clear } = useAuth()
+  const { user } = useAuth()
 
   useEffect(() => {
     if (location.pathname.startsWith('/laundry/kotor')) setOpenGroup('laundry-kotor')
@@ -147,9 +147,9 @@ export default function MainLayout() {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setShowLogout(false)
-    clear()
+    await logout()
     navigate('/login')
   }
 
