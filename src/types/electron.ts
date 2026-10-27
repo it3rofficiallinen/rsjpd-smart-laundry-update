@@ -147,6 +147,7 @@ export interface ElectronApi {
       message?: string
     }>
     beep: () => Promise<{ ok: boolean }>
+    setBeep: (enabled: boolean) => Promise<{ ok: boolean; beep?: boolean; message?: string }>
     detectAntennas: () => Promise<{
       ok: boolean
       active?: number[]

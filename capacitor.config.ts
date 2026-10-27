@@ -18,7 +18,7 @@ const config: CapacitorConfig = {
   plugins: {
     RfidReader: {
       // Default sebelum operator mengatur IP server lewat UI.
-      defaultIp: '192.168.1.123',
+      defaultIp: '192.168.1.190',
       defaultPort: 6000,
     },
   },

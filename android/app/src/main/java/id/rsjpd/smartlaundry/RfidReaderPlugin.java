@@ -438,7 +438,7 @@ public class RfidReaderPlugin extends Plugin {
 
     @PluginMethod
     public void connect(PluginCall call) {
-        final String targetIp = call.getString("ip", "192.168.1.123");
+        final String targetIp = call.getString("ip", "192.168.1.190");
         final int targetPort = call.getInt("port", 6000);
         io.execute(() -> {
             try {
@@ -840,6 +840,28 @@ public class RfidReaderPlugin extends Plugin {
             try {
                 if (lib != null) lib.SetBeepNotification(1);
                 call.resolve(ok(true, "Beep"));
+            } catch (Throwable e) {
+                call.resolve(ok(false, String.valueOf(e.getMessage())));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void setBeep(PluginCall call) {
+        final boolean enabled = call.getBoolean("enabled", true);
+        io.execute(() -> {
+            try {
+                if (lib == null) {
+                    call.resolve(ok(false, "Reader tidak terhubung"));
+                    return;
+                }
+                int ret = lib.SetBeepNotification(enabled ? 1 : 0);
+                if ((ret & 0xff) == 0) {
+                    settings.put("beep", enabled);
+                    call.resolve(ok(true, enabled ? "Beep aktif" : "Beep mati"));
+                } else {
+                    call.resolve(ok(false, "SetBeepNotification 0x" + String.format("%02X", ret & 0xff)));
+                }
             } catch (Throwable e) {
                 call.resolve(ok(false, String.valueOf(e.getMessage())));
             }

@@ -12,6 +12,7 @@ export interface TagRow {
   antenna?: number
   rssi?: number
   registered?: boolean
+  scanCount?: number
 }
 
 export interface UserModel {

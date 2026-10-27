@@ -114,7 +114,7 @@ export const RfidReaderService = {
     comPort?: number
     baud?: number
   }): Promise<{ ok: boolean; message?: string }> {
-    const defaultOpts = { ip: '192.168.1.123', port: 6000, useCom: false }
+    const defaultOpts = { ip: '192.168.1.190', port: 6000, useCom: false }
     if (electronApi) {
       return electronApi.reader.connect({ ...defaultOpts, ...opts }) as Promise<{ ok: boolean; message?: string }>
     }
@@ -187,6 +187,13 @@ export const RfidReaderService = {
   async beep(): Promise<void> {
     if (electronApi) await electronApi.reader.beep()
     else if (nativePlugin) await nativePlugin.beep()
+  },
+
+  // Nyalakan/matikan bunyi reader tanpa menghentikan scan yang sedang jalan.
+  async setBeep(enabled: boolean): Promise<{ ok: boolean; message?: string }> {
+    if (electronApi) return electronApi.reader.setBeep(enabled)
+    if (nativePlugin) return nativePlugin.setBeep({ enabled })
+    return { ok: false, message: 'Platform tidak didukung' }
   },
 
   /**

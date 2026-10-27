@@ -45,7 +45,7 @@ function hexValid(s: string): boolean {
 const MAX_PORTS = 16
 
 export default function ReaderSettingsPage() {
-  const [ip, setIp] = useState('192.168.1.123')
+  const [ip, setIp] = useState('192.168.1.190')
   const [port, setPort] = useState('6000')
   const [useCom, setUseCom] = useState(false)
   const [comPort, setComPort] = useState('1')

@@ -25,7 +25,7 @@ const MAX_ANTENNAS = 16
 // Dikonfirmasi lewat probe langsung ke hardware: OpenNetPort(6000,
 // '192.168.1.123') -> 0x00 success, sedangkan port 27011 (default
 //)pabrikan lama) tertutup.
-const DEFAULT_NET = { ip: '192.168.1.123', port: 6000 }
+const DEFAULT_NET = { ip: '192.168.1.190', port: 6000 }
 
 // Default inventori mengikuti demo vendor. Demo memakai dropdown `com_S`
 // yang memetakan index -> nilai session (Form1.cs:2305-2321):
@@ -1550,6 +1550,31 @@ function beep() {
   return { ok: true }
 }
 
+// Nyalakan/matikan bunyi reader TANPA menghentikan scan yang sedang jalan.
+// Dipakai ScannerPanel saat semua tag sudah ter-scan 2x: scan tetap berjalan
+// (tombol tetap "Hentikan" dan reader tetap membaca tag baru), tetapi buzzer
+// reader dimatikan supaya tidak berbunyi terus di tag yang sudah selesai.
+function setBeep(enabled) {
+  if (!state.connected || !lib) return { ok: false, message: 'Reader tidak terhubung' }
+  const on = enabled ? 1 : 0
+  let lastCode = null
+  // Reader bisa sedang sibuk inventori; coba beberapa kali.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const addr = [state.comAddr]
+    const ret = call('SetBeepNotification', addr, on, state.portHandle)
+    state.comAddr = addr[0]
+    if (ret === null) return { ok: false, message: 'SetBeepNotification tidak tersedia di SDK ini' }
+    lastCode = ret & 0xff
+    if (lastCode === 0x00) {
+      state.settings.beep = !!enabled
+      return { ok: true, beep: !!enabled }
+    }
+    if (!isBusy(lastCode)) break
+  }
+  log(`SetBeepNotification(${on}) ditolak reader: 0x${(lastCode ?? 0xff).toString(16).padStart(2, '0')} - ${returnDesc(lastCode ?? 0xff)}`)
+  return { ok: false, message: returnDesc(lastCode ?? 0xff) }
+}
+
 // --- Diagnostik & operasi ------------------------------------------------
 
 async function pauseScan(fn) {
@@ -2068,6 +2093,7 @@ module.exports = {
   updateSettings,
   applySettings,
   beep,
+  setBeep,
   // diagnostik
   getReaderInfo,
   getReaderIdentity,

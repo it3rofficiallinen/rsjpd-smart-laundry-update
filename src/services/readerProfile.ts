@@ -20,7 +20,7 @@ export interface ReaderProfile {
 }
 
 export const READER_PROFILE_DEFAULTS: Omit<ReaderProfile, 'savedAt'> = {
-  ip: '192.168.1.123',
+  ip: '192.168.1.190',
   port: 6000,
   useCom: false,
   comPort: 1,

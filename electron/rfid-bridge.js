@@ -149,6 +149,7 @@ module.exports = {
   updateSettings: (settings) => call('updateSettings', settings, 30000),
   applySettings: () => call('applySettings', undefined, 30000),
   beep: () => call('beep', undefined, 8000),
+  setBeep: (enabled) => call('setBeep', enabled, 8000),
   getReaderInfo: () => call('getReaderInfo', undefined, 20000),
   getReaderIdentity: () => call('getReaderIdentity', undefined, 20000),
   readAntennaPower: () => call('readAntennaPower', undefined, 20000),

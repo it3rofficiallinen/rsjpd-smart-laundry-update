@@ -49,6 +49,9 @@ export default function ScannerPanel({
   const setSelectedEpc = useScanDraft((s) => s.setSelectedEpc)
   const removeTags = useScanDraft((s) => s.removeTags)
   const resetScan = useScanDraft((s) => s.resetScan)
+  const incrementScanCount = useScanDraft((s) => s.incrementScanCount)
+  const getUncompletedTags = useScanDraft((s) => s.getUncompletedTags)
+  const allTagsCompleted = useScanDraft((s) => s.allTagsCompleted)
 
   const selected = useMemo(() => new Set(selectedEpc), [selectedEpc])
   const counter = rows.length
@@ -58,6 +61,39 @@ export default function ScannerPanel({
   const rowsRef = useRef<TagRow[]>(rows)
   rowsRef.current = rows
   const seededRef = useRef<string[]>([])
+  // Status bunyi reader yang kita matikan sendiri saat semua tag sudah 2x.
+  const beepMutedRef = useRef(false)
+  const beepMuteConfirmedRef = useRef(false)
+  const lastBeepMuteAttemptRef = useRef(0)
+
+  const ensureBeepOn = useCallback(() => {
+    if (!beepMutedRef.current) return
+    beepMutedRef.current = false
+    beepMuteConfirmedRef.current = false
+    lastBeepMuteAttemptRef.current = 0
+    RfidReaderService.setBeep(true).catch(() => undefined)
+  }, [])
+
+  const muteBeepIfNeeded = useCallback(() => {
+    const now = Date.now()
+    if (beepMutedRef.current && beepMuteConfirmedRef.current) return
+    if (beepMutedRef.current && now - lastBeepMuteAttemptRef.current < 2000) return
+    beepMutedRef.current = true
+    lastBeepMuteAttemptRef.current = now
+    RfidReaderService.setBeep(false)
+      .then((res) => {
+        beepMuteConfirmedRef.current = !!res?.ok
+      })
+      .catch(() => undefined)
+  }, [])
+
+  // Kembalikan bunyi reader saat komponen ditinggalkan supaya sesi berikutnya
+  // tidak ikut senyap.
+  useEffect(() => {
+    return () => {
+      if (beepMutedRef.current) RfidReaderService.setBeep(true).catch(() => undefined)
+    }
+  }, [])
 
   // Seed rows from database when initialRows provided (e.g. Laundry pages).
   // Data pre-loaded agar halaman tidak kosong; dibersihkan saat unmount.
@@ -96,7 +132,31 @@ export default function ScannerPanel({
     const offTag = RfidReaderService.onTag((tag: TagEvent) => {
       const epc = tag.epc
       if (!epc) return
-      if (rowsRef.current.some((r) => r.epc.toUpperCase() === epc.toUpperCase())) return
+
+      const existingRow = rowsRef.current.find((r) => r.epc.toUpperCase() === epc.toUpperCase())
+      if (existingRow) {
+        const currentCount = existingRow.scanCount || 0
+        // Tag yang sudah ter-scan 2x diabaikan: tidak menambah hitungan dan
+        // tidak memicu bunyi lagi. Scan tetap berjalan untuk tag lain.
+        if (currentCount >= 2) return
+
+        // Ada tag yang belum selesai -> pastikan bunyi reader kembali aktif.
+        ensureBeepOn()
+
+        incrementScanCount(epc)
+        rowsRef.current = rowsRef.current.map((r) =>
+          r.epc.toUpperCase() === epc.toUpperCase() ? { ...r, scanCount: currentCount + 1 } : r
+        )
+
+        // Semua tag yang dikenal sudah 2x -> matikan bunyi reader, TETAPI
+        // jangan hentikan scan. Tombol tetap "Hentikan" sampai operator
+        // menekannya sendiri.
+        if (allTagsCompleted()) muteBeepIfNeeded()
+        return
+      }
+
+      // Tag baru: bunyi harus aktif lagi (kalau sebelumnya kita matikan).
+      ensureBeepOn()
       pendingRef.current.push(epc)
       addScannedTags([
         {
@@ -104,6 +164,7 @@ export default function ScannerPanel({
           antenna: tag.antenna,
           rssi: tag.rssi,
           registered: undefined,
+          scanCount: 1,
         },
       ])
     })
@@ -115,7 +176,8 @@ export default function ScannerPanel({
       offTag()
       offConn()
     }
-  }, [addScannedTags])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addScannedTags, incrementScanCount, allTagsCompleted])
 
   const checkNow = useCallback(async () => {
     if (pendingRef.current.length === 0) return
@@ -192,6 +254,9 @@ export default function ScannerPanel({
     resetScan()
     pendingRef.current = []
     rowsRef.current = []
+    beepMutedRef.current = false
+    beepMuteConfirmedRef.current = false
+    lastBeepMuteAttemptRef.current = 0
     setScanning(true)
     const res = await RfidReaderService.startScan()
     if (!res.ok) {
@@ -201,6 +266,9 @@ export default function ScannerPanel({
 
   const stopScan = async () => {
     setScanning(false)
+    // Operator yang mematikan scan: kembalikan bunyi reader untuk sesi
+    // berikutnya, lalu hentikan pembacaan.
+    ensureBeepOn()
     await RfidReaderService.stopScan()
     await checkNow()
   }
@@ -277,7 +345,7 @@ export default function ScannerPanel({
   })
 
   // Daftar ruangan dari tag yang tampil (pakai room_name hasil checkTags)
-  const roomNames = Array.from(
+const roomNames = Array.from(
     new Set(
       rows
         .map((r) => r.room_name)
@@ -288,6 +356,8 @@ export default function ScannerPanel({
 
   const selectedRows = rows.filter((r) => selected.has(r.epc))
   const unregisteredCount = rows.filter((r) => r.registered === false).length
+  const completedCount = rows.filter((r) => (r.scanCount || 0) >= 2).length
+  const allCompleted = rows.length > 0 && completedCount === rows.length
 
   return (
     <div className="space-y-4">
@@ -335,11 +405,28 @@ export default function ScannerPanel({
             {scanning ? 'Meng-scan...' : connected ? 'Reader terhubung' : 'Simulasi'}
           </span>
 
+          {scanning && allCompleted && (
+            <span className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1">
+              Semua tag selesai — bunyi reader mati. Tekan Hentikan untuk berhenti.
+            </span>
+          )}
+
           <div className="ml-auto flex items-center gap-3">
             {unregisteredCount > 0 && (
               <span className="text-xs text-red-500 font-medium tabular-nums">
                 {unregisteredCount} belum terdaftar
               </span>
+            )}
+            {rows.length > 0 && (
+              <div className="flex items-baseline gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 leading-none">
+                  Selesai
+                </span>
+                <span className="text-4xl font-bold leading-none text-emerald-700 tabular-nums tracking-tight">
+                  {completedCount}
+                </span>
+                <span className="text-xs font-semibold text-emerald-700 leading-none">/ {counter} tag</span>
+              </div>
             )}
             <div className="flex items-baseline gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/20">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-primary/80 leading-none">
@@ -440,13 +527,14 @@ export default function ScannerPanel({
                 <th className="table-header">Ruangan Saat Ini</th>
                 <th className="table-header text-center">Jml Cuci</th>
                 <th className="table-header text-center">Ant</th>
+                <th className="table-header text-center">Scan</th>
                 <th className="table-header text-right">RSSI</th>
               </tr>
             </thead>
             <tbody>
               {visibleRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-14 text-center text-sm text-gray-400">
+                  <td colSpan={9} className="py-14 text-center text-sm text-gray-400">
                     Belum ada tag. Mulai scan atau input EPC manual.
                   </td>
                 </tr>
@@ -457,6 +545,8 @@ export default function ScannerPanel({
                     (row.registered === true ? 'Barang terdaftar' : 'Belum terdaftar')
                   const roomLabel = row.room_name || (row.registered === false ? 'Belum terdaftar' : '-')
                   const antennaLabel = row.antenna ? `Ant ${row.antenna}` : '-'
+                  const scanCount = row.scanCount || 0
+                  const scanComplete = scanCount >= 2
                   return (
                     <tr
                       key={row.epc}
@@ -485,6 +575,11 @@ export default function ScannerPanel({
                       <td className="table-cell">{roomLabel}</td>
                       <td className="table-cell text-center tabular-nums">{row.washing ?? 0}×</td>
                       <td className="table-cell text-center">{antennaLabel}</td>
+                      <td className="table-cell text-center tabular-nums">
+                        <span className={scanComplete ? 'text-emerald-600 font-bold' : 'text-gray-500'}>
+                          {scanCount} / 2
+                        </span>
+                      </td>
                       <td className="table-cell text-right tabular-nums text-gray-500">{row.rssi ?? '-'}</td>
                     </tr>
                   )
@@ -505,6 +600,9 @@ export default function ScannerPanel({
             </span>
             <span>
               <span className="font-medium text-red-500">{unregisteredCount}</span> belum
+            </span>
+            <span>
+              <span className="font-medium text-emerald-700">{completedCount}</span> selesai
             </span>
             <span>
               <span className="font-medium text-gray-700">{selected.size}</span> dipilih

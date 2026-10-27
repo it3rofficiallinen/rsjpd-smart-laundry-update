@@ -14,6 +14,7 @@ export const IPC = {
   READER_CONNECTION: 'reader:connection',
   READER_SET_REGION: 'reader:set-region',
   READER_BEEP: 'reader:beep',
+  READER_SET_BEEP: 'reader:set-beep',
   READER_DETECT_ANTENNAS: 'reader:detect-antennas',
   READER_ANTENNA_POWER: 'reader:antenna-power',
   READER_RETURN_LOSS: 'reader:return-loss',

@@ -74,12 +74,6 @@ export default function TagLookupPage() {
           <button onClick={doShadow} className="btn-secondary">
             Simpan ke Shadow
           </button>
-          <button
-            onClick={() => setDetails(new Map())}
-            className="btn-secondary text-red-500 hover:bg-red-50 border-red-200"
-          >
-            Bersihkan
-          </button>
         </div>
       </div>
 

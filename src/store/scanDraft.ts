@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import type { TagRow } from '../types'
 
+const MAX_SCAN_COUNT = 2
+
 interface ScanDraftState {
   rows: TagRow[]
   selectedEpc: string[]
@@ -11,9 +13,12 @@ interface ScanDraftState {
   setSelectedEpc: (epcs: string[]) => void
   removeTags: (epcs: string[]) => void
   resetScan: () => void
+  incrementScanCount: (epc: string) => void
+  getUncompletedTags: () => TagRow[]
+  allTagsCompleted: () => boolean
 }
 
-export const useScanDraft = create<ScanDraftState>((set) => ({
+export const useScanDraft = create<ScanDraftState>((set, get) => ({
   rows: [],
   selectedEpc: [],
   addScannedTags: (tags) =>
@@ -22,7 +27,7 @@ export const useScanDraft = create<ScanDraftState>((set) => ({
       const fresh = tags.filter((t) => t.epc && !known.has(t.epc.toUpperCase()))
       if (fresh.length === 0) return s
       return {
-        rows: [...fresh, ...s.rows],
+        rows: [...fresh.map(t => ({ ...t, scanCount: t.scanCount || 0 })), ...s.rows],
         selectedEpc: [...s.selectedEpc, ...fresh.map((t) => t.epc)],
       }
     }),
@@ -32,7 +37,7 @@ export const useScanDraft = create<ScanDraftState>((set) => ({
       const fresh = tags.filter((t) => t.epc && !known.has(t.epc.toUpperCase()))
       if (fresh.length === 0) return s
       return {
-        rows: [...fresh, ...s.rows],
+        rows: [...fresh.map(t => ({ ...t, scanCount: t.scanCount || 0 })), ...s.rows],
       }
     }),
   applyCheckResult: (patches, unregistered) =>
@@ -64,4 +69,20 @@ export const useScanDraft = create<ScanDraftState>((set) => ({
       }
     }),
   resetScan: () => set({ rows: [], selectedEpc: [] }),
+  incrementScanCount: (epc) =>
+    set((s) => ({
+      rows: s.rows.map((r) =>
+        r.epc.toUpperCase() === epc.toUpperCase()
+          ? { ...r, scanCount: Math.min((r.scanCount || 0) + 1, MAX_SCAN_COUNT) }
+          : r
+      ),
+    })),
+  getUncompletedTags: () => {
+    const { rows } = get()
+    return rows.filter((r) => (r.scanCount || 0) < MAX_SCAN_COUNT)
+  },
+  allTagsCompleted: () => {
+    const { rows } = get()
+    return rows.length > 0 && rows.every((r) => (r.scanCount || 0) >= MAX_SCAN_COUNT)
+  },
 }))

@@ -16,6 +16,7 @@ const IPC = {
   READER_TAG: 'reader:tag',
   READER_CONNECTION: 'reader:connection',
   READER_BEEP: 'reader:beep',
+  READER_SET_BEEP: 'reader:set-beep',
   READER_DETECT_ANTENNAS: 'reader:detect-antennas',
   READER_ANTENNA_POWER: 'reader:antenna-power',
   READER_RETURN_LOSS: 'reader:return-loss',
@@ -96,15 +97,15 @@ function readerPrefsPath() {
 
 function loadReaderPrefs() {
   const file = readerPrefsPath()
-  if (!file) return { ip: '192.168.1.123', port: 6000 }
+  if (!file) return { ip: '192.168.1.190', port: 6000 }
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'))
     return {
-      ip: raw.ip || '192.168.1.123',
+      ip: raw.ip || '192.168.1.190',
       port: Number(raw.port) || 6000,
     }
   } catch {
-    return { ip: '192.168.1.123', port: 6000 }
+    return { ip: '192.168.1.190', port: 6000 }
   }
 }
 
@@ -203,6 +204,8 @@ ipcMain.handle(IPC.READER_BEEP, () => {
   rfid.beep()
   return { ok: true }
 })
+
+ipcMain.handle(IPC.READER_SET_BEEP, (_e, enabled) => rfid.setBeep(!!enabled))
 
 ipcMain.handle(IPC.READER_DETECT_ANTENNAS, () => rfid.detectAntennas())
 ipcMain.handle(IPC.READER_ANTENNA_POWER, () => rfid.readAntennaPower())
