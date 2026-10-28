@@ -7,3 +7,5 @@ resources/
 .DS_Store
 jdk17.zip
 jdk-17.0.12+7/
+release-fix/
+release-fix2/
