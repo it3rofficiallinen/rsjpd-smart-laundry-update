@@ -5,6 +5,8 @@ import { Spinner, EmptyState } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { useAuth } from '../store/auth'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
+import { usePrintPrompt } from '../store/printPrompt'
+import { printItemsFromRows, printDateLabel, printMeta, metaEntry } from '../services/printData'
 import {
   ResponsiveContainer,
   PieChart,
@@ -59,6 +61,7 @@ export default function RoomDetailPage() {
   const { isAdmin } = useAuth()
   const admin = isAdmin()
   const [editRoom, setEditRoom] = useState(false)
+  const requestPrint = usePrintPrompt((s) => s.request)
 
   // Kirim ke Laundry Kotor
   const [selTags, setSelTags] = useState<Set<string>>(new Set())
@@ -151,6 +154,29 @@ export default function RoomDetailPage() {
       })
       if (res.ok) {
         toast.success(res.data?.message || 'Berhasil dikirim ke laundry kotor')
+        const rowsToPrint = selectedTags.map((t) => ({
+          epc: t.tag_id,
+          item_name: t.item_name,
+          part: t.part,
+          size: t.size,
+          number: t.number,
+          washing: t.washing,
+          registered: true,
+          status_readable: t.status_readable,
+          status_code: t.statusItem_id,
+        }))
+        requestPrint({
+          title: 'Masuk Laundry Kotor',
+          note: `Dikirim dari ruangan ${room?.room || '-'}`,
+          meta: printMeta([
+            metaEntry('Tanggal', printDateLabel(laundryDate)),
+            metaEntry('Petugas', laundryOfficer.name),
+            metaEntry('Berat', `${weight} kg`),
+            metaEntry('Jenis', laundryDanger),
+            metaEntry('Ruangan Asal', room?.room),
+          ]),
+          items: printItemsFromRows(rowsToPrint),
+        })
         setLaundryOpen(false)
         setLaundryOfficer(null)
         setSelTags(new Set())

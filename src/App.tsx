@@ -15,6 +15,7 @@ import RecordPage from './pages/RecordPage'
 import KirimKembaliPage from './pages/KirimKembaliPage'
 import ActivityPage from './pages/ActivityPage'
 import ProfilePage from './pages/ProfilePage'
+import PrintPrompt from './components/print/PrintPrompt'
 import { useAuth } from './store/auth'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -25,32 +26,35 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route
-        path="/"
-        element={
-          <ProtectedRoute>
-            <MainLayout />
-          </ProtectedRoute>
-        }
-      >
-        <Route index element={<DashboardPage />} />
-        <Route path="rfid-action" element={<RFIDActionPage />} />
-        <Route path="laundry/:mode" element={<LaundryPage />} />
-        <Route path="register-tags" element={<RegisterTagsPage />} />
-        <Route path="reader-settings" element={<ReaderSettingsPage />} />
-        <Route path="status/:statusCode" element={<StatusDetailPage />} />
-        <Route path="rooms" element={<RoomsPage />} />
-        <Route path="rooms/:roomId" element={<RoomDetailPage />} />
-        <Route path="tag-lookup" element={<TagLookupPage />} />
-        <Route path="record" element={<RecordPage />} />
-        <Route path="kirim-kembali" element={<KirimKembaliPage />} />
-        <Route path="activity" element={<ActivityPage />} />
-        <Route path="ai" element={<ActivityPage view="ai" />} />
-        <Route path="profile" element={<ProfilePage />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/"
+          element={
+            <ProtectedRoute>
+              <MainLayout />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<DashboardPage />} />
+          <Route path="rfid-action" element={<RFIDActionPage />} />
+          <Route path="laundry/:mode" element={<LaundryPage />} />
+          <Route path="register-tags" element={<RegisterTagsPage />} />
+          <Route path="reader-settings" element={<ReaderSettingsPage />} />
+          <Route path="status/:statusCode" element={<StatusDetailPage />} />
+          <Route path="rooms" element={<RoomsPage />} />
+          <Route path="rooms/:roomId" element={<RoomDetailPage />} />
+          <Route path="tag-lookup" element={<TagLookupPage />} />
+          <Route path="record" element={<RecordPage />} />
+          <Route path="kirim-kembali" element={<KirimKembaliPage />} />
+          <Route path="activity" element={<ActivityPage />} />
+          <Route path="ai" element={<ActivityPage view="ai" />} />
+          <Route path="profile" element={<ProfilePage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      <PrintPrompt />
+    </>
   )
 }

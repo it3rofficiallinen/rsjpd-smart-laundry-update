@@ -49,9 +49,6 @@ export default function ScannerPanel({
   const setSelectedEpc = useScanDraft((s) => s.setSelectedEpc)
   const removeTags = useScanDraft((s) => s.removeTags)
   const resetScan = useScanDraft((s) => s.resetScan)
-  const incrementScanCount = useScanDraft((s) => s.incrementScanCount)
-  const getUncompletedTags = useScanDraft((s) => s.getUncompletedTags)
-  const allTagsCompleted = useScanDraft((s) => s.allTagsCompleted)
 
   const selected = useMemo(() => new Set(selectedEpc), [selectedEpc])
   const counter = rows.length
@@ -61,7 +58,7 @@ export default function ScannerPanel({
   const rowsRef = useRef<TagRow[]>(rows)
   rowsRef.current = rows
   const seededRef = useRef<string[]>([])
-  // Status bunyi reader yang kita matikan sendiri saat semua tag sudah 2x.
+  // Status bunyi reader yang kita matikan sendiri saat semua tag sudah terbaca.
   const beepMutedRef = useRef(false)
   const beepMuteConfirmedRef = useRef(false)
   const lastBeepMuteAttemptRef = useRef(0)
@@ -135,23 +132,11 @@ export default function ScannerPanel({
 
       const existingRow = rowsRef.current.find((r) => r.epc.toUpperCase() === epc.toUpperCase())
       if (existingRow) {
-        const currentCount = existingRow.scanCount || 0
-        // Tag yang sudah ter-scan 2x diabaikan: tidak menambah hitungan dan
-        // tidak memicu bunyi lagi. Scan tetap berjalan untuk tag lain.
-        if (currentCount >= 2) return
-
-        // Ada tag yang belum selesai -> pastikan bunyi reader kembali aktif.
-        ensureBeepOn()
-
-        incrementScanCount(epc)
-        rowsRef.current = rowsRef.current.map((r) =>
-          r.epc.toUpperCase() === epc.toUpperCase() ? { ...r, scanCount: currentCount + 1 } : r
-        )
-
-        // Semua tag yang dikenal sudah 2x -> matikan bunyi reader, TETAPI
-        // jangan hentikan scan. Tombol tetap "Hentikan" sampai operator
-        // menekannya sendiri.
-        if (allTagsCompleted()) muteBeepIfNeeded()
+        // Tag yang sudah terbaca sekali diabaikan: hitungan tidak bertambah dan
+        // baris tidak berubah, jadi satu tag hanya dihitung satu kali. Bunyi
+        // reader dimatikan sementara supaya bacaan berulang tidak berbunyi
+        // terus; bunyi aktif lagi otomatis saat ada tag baru.
+        muteBeepIfNeeded()
         return
       }
 
@@ -177,7 +162,7 @@ export default function ScannerPanel({
       offConn()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addScannedTags, incrementScanCount, allTagsCompleted])
+  }, [addScannedTags, muteBeepIfNeeded, ensureBeepOn])
 
   const checkNow = useCallback(async () => {
     if (pendingRef.current.length === 0) return
@@ -356,7 +341,7 @@ const roomNames = Array.from(
 
   const selectedRows = rows.filter((r) => selected.has(r.epc))
   const unregisteredCount = rows.filter((r) => r.registered === false).length
-  const completedCount = rows.filter((r) => (r.scanCount || 0) >= 2).length
+  const completedCount = rows.filter((r) => (r.scanCount || 0) >= 1).length
   const allCompleted = rows.length > 0 && completedCount === rows.length
 
   return (
@@ -407,7 +392,7 @@ const roomNames = Array.from(
 
           {scanning && allCompleted && (
             <span className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1">
-              Semua tag selesai — bunyi reader mati. Tekan Hentikan untuk berhenti.
+              Semua tag sudah terbaca (1×). Tekan Hentikan untuk berhenti.
             </span>
           )}
 
@@ -545,8 +530,7 @@ const roomNames = Array.from(
                     (row.registered === true ? 'Barang terdaftar' : 'Belum terdaftar')
                   const roomLabel = row.room_name || (row.registered === false ? 'Belum terdaftar' : '-')
                   const antennaLabel = row.antenna ? `Ant ${row.antenna}` : '-'
-                  const scanCount = row.scanCount || 0
-                  const scanComplete = scanCount >= 2
+                  const scanComplete = (row.scanCount || 0) >= 1
                   return (
                     <tr
                       key={row.epc}
@@ -576,9 +560,15 @@ const roomNames = Array.from(
                       <td className="table-cell text-center tabular-nums">{row.washing ?? 0}×</td>
                       <td className="table-cell text-center">{antennaLabel}</td>
                       <td className="table-cell text-center tabular-nums">
-                        <span className={scanComplete ? 'text-emerald-600 font-bold' : 'text-gray-500'}>
-                          {scanCount} / 2
-                        </span>
+                        {scanComplete ? (
+                          <span className="font-bold text-emerald-600" title="Sudah terbaca (1×)">
+                            ✓
+                          </span>
+                        ) : (
+                          <span className="text-gray-300" title="Belum terbaca">
+                            –
+                          </span>
+                        )}
                       </td>
                       <td className="table-cell text-right tabular-nums text-gray-500">{row.rssi ?? '-'}</td>
                     </tr>

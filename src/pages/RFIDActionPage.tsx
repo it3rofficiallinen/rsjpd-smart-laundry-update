@@ -15,6 +15,8 @@ import {
 } from '../services/rfidData'
 import { useAuth } from '../store/auth'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
+import { usePrintPrompt } from '../store/printPrompt'
+import { printItemsFromRows, printDateLabel, printMeta, metaEntry } from '../services/printData'
 
 export default function RFIDActionPage() {
   const [tags, setTags] = useState<TagRow[]>([])
@@ -38,6 +40,7 @@ export default function RFIDActionPage() {
   const [reason, setReason] = useState('')
 
   const { user } = useAuth()
+  const requestPrint = usePrintPrompt((s) => s.request)
 
   const openModal = async (type: string, title: string, color: string) => {
     setActionModal({ type, title, color })
@@ -95,6 +98,21 @@ export default function RFIDActionPage() {
       }
       if (res?.ok) {
         toast.success(res.data?.message || 'Berhasil')
+        const rowsToPrint = tags.filter((t) => t.epc && t.registered !== false)
+        const roomName = destinationRooms.find((r) => r.id_room === Number(roomId))?.room
+        requestPrint({
+          title: actionModal.title,
+          note: res.data?.message || 'Data berhasil diproses',
+          meta: printMeta([
+            metaEntry('Tanggal', printDateLabel(date)),
+            officer ? metaEntry('Petugas', officer.name) : null,
+            roomName ? metaEntry('Ruangan Tujuan', roomName) : null,
+            actionModal.type === 'laundry-in' ? metaEntry('Berat', `${Number(weight) || 0} kg`) : null,
+            actionModal.type === 'laundry-in' ? metaEntry('Jenis', danger) : null,
+            reason ? metaEntry('Keterangan', reason) : null,
+          ]),
+          items: printItemsFromRows(rowsToPrint),
+        })
         setActionModal(null)
         setOfficer(null)
         setReason('')
@@ -154,8 +172,18 @@ export default function RFIDActionPage() {
       setBusy(true)
       try {
         const res = await sendTagsToWeb(epcs, user?.id_user)
-        if (res.ok) toast.success(res.data?.message || 'Berhasil dikirim ke web')
-        else toast.error(res.message || 'Gagal mengirim ke web')
+        if (res.ok) {
+          toast.success(res.data?.message || 'Berhasil dikirim ke web')
+          requestPrint({
+            title: 'Kirim ke Web',
+            note: res.data?.message || 'Data berhasil dikirim ke web',
+            meta: printMeta([
+              metaEntry('Tanggal', printDateLabel()),
+              metaEntry('Petugas', user?.name),
+            ]),
+            items: printItemsFromRows(selectedRows),
+          })
+        } else toast.error(res.message || 'Gagal mengirim ke web')
       } catch (e: any) {
         toast.error(e?.message || 'Terjadi kesalahan')
       } finally {

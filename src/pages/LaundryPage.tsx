@@ -13,6 +13,8 @@ import {
 } from '../services/rfidData'
 import { useAuth } from '../store/auth'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
+import { usePrintPrompt } from '../store/printPrompt'
+import { printItemsFromRows, printDateLabel, printMeta, metaEntry } from '../services/printData'
 
 const MODES: Record<string, { label: string; desc: string; color: string }> = {
   kotor: {
@@ -81,6 +83,7 @@ export default function LaundryPage() {
   const [rooms, setRooms] = useState<{ id_room: number; room: string }[]>([])
   const [refreshKey, setRefreshKey] = useState(0)
   const { user } = useAuth()
+  const requestPrint = usePrintPrompt((s) => s.request)
 
   const meta = MODES[mode || 'kotor'] || MODES.kotor
   const needsForm = mode === 'kotor' || mode === 'ruangan'
@@ -128,6 +131,26 @@ export default function LaundryPage() {
         ? roomId !== '' && officer != null
         : true
 
+  // Susun dokumen cetak dari tag yang baru dikirim. Dipanggil sebelum form
+  // direset supaya tanggal/petugas/berat masih terbaca.
+  const showPrintPrompt = (title: string, note?: string) => {
+    const roomName = destinationRooms.find((r) => r.id_room === Number(roomId))?.room
+    const metaLines = printMeta([
+      metaEntry('Tanggal', printDateLabel(date)),
+      metaEntry('Mode', meta.label),
+      officer ? metaEntry('Petugas', officer.name) : null,
+      mode === 'kotor' ? metaEntry('Berat', `${Number(weight) || 0} kg`) : null,
+      mode === 'kotor' ? metaEntry('Jenis', danger) : null,
+      mode === 'ruangan' && roomName ? metaEntry('Ruangan Tujuan', roomName) : null,
+    ])
+    requestPrint({
+      title,
+      note,
+      meta: metaLines,
+      items: printItemsFromRows(validTags),
+    })
+  }
+
   const execute = async () => {
     const selected = validTags.map((t) => t.epc)
     if (selected.length === 0) return toast.warning('Tidak ada tag yang valid')
@@ -158,6 +181,18 @@ export default function LaundryPage() {
       }
       if (res?.ok) {
         toast.success(res.data?.message || 'Berhasil')
+        const titleMap: Record<string, { title: string; note: string }> = {
+          kotor: { title: 'Masuk Laundry Kotor', note: 'Dikirim ke Laundry Kotor' },
+          ruangan: {
+            title: 'Kirim Ruangan',
+            note: `Ruangan tujuan: ${destinationRooms.find((r) => r.id_room === Number(roomId))?.room || '-'}`,
+          },
+          sitanala: { title: 'Masuk Laundry Sitanala', note: 'Dari Laundry Kotor' },
+          bersih: { title: 'Masuk Laundry Bersih', note: 'Selesai Proses Sitanala' },
+          lemari: { title: 'Simpan Lemari', note: 'Disimpan ke Lemari Penyimpanan' },
+        }
+        const info = titleMap[mode || 'kotor'] || { title: meta.label, note: '' }
+        showPrintPrompt(info.title, info.note)
         setWeight('0')
         setReason('')
         setRoomId('')
@@ -186,6 +221,7 @@ export default function LaundryPage() {
       })
       if (res?.ok) {
         toast.success(res.data?.message || 'Berhasil')
+        showPrintPrompt('Kirim ke Sitanala', 'Dari Laundry Kotor')
         setWeight('0')
         setReason('')
         setRoomId('')

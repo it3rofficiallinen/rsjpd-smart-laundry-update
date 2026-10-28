@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import type { TagRow } from '../types'
 
-const MAX_SCAN_COUNT = 2
+// Cukup sekali terbaca per tag: bacaan berikutnya untuk EPC yang sama diabaikan.
+const MAX_SCAN_COUNT = 1
 
 interface ScanDraftState {
   rows: TagRow[]

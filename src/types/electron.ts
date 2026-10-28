@@ -118,6 +118,58 @@ export interface ReaderStatus {
   settings: ReaderSettings
 }
 
+export interface PrinterInfo {
+  name: string
+  displayName?: string
+  description?: string
+  isDefault?: boolean
+  status?: number
+}
+
+export interface PrintJobOptions {
+  html: string
+  deviceName?: string
+  /** 'A4' | 'F4' | '58' | '80' */
+  paper?: string
+  heightMm?: number
+}
+
+export interface BluetoothPrinterResult {
+  ok: boolean
+  message?: string
+  thermalPrinters: PrinterInfo[]
+  allPrinters: PrinterInfo[]
+  devices: { name: string; id: string }[]
+  ports: { deviceId: string; name: string }[]
+  bluetoothPorts: { deviceId: string; name: string }[]
+}
+
+export interface BluetoothDeviceInfo {
+  id: string
+  name: string
+  mac: string
+  paired: boolean
+  comPort: string
+  printer: string
+  printerStatus?: string
+  offline?: boolean
+  pnpStatus?: string
+  source?: 'paired' | 'nearby'
+}
+
+export interface BluetoothScanResult {
+  ok: boolean
+  message?: string
+  devices: BluetoothDeviceInfo[]
+}
+
+export interface BluetoothPairResult {
+  ok: boolean
+  status?: string
+  comPort?: string
+  message?: string
+}
+
 export interface ElectronApi {
   reader: {
     status: () => Promise<ReaderStatus>
@@ -196,6 +248,30 @@ export interface ElectronApi {
       defaultPath?: string
       data: ArrayBuffer | Uint8Array
     }) => Promise<{ ok: boolean; canceled?: boolean; path?: string; message?: string }>
+  }
+  print: {
+    listPrinters: () => Promise<{ ok: boolean; printers: PrinterInfo[]; message?: string }>
+    html: (payload: PrintJobOptions) => Promise<{ ok: boolean; message?: string }>
+    preview: (payload: { html: string; title?: string }) => Promise<{ ok: boolean; message?: string }>
+    bluetooth: () => Promise<BluetoothPrinterResult>
+    connect: (payload: { printer: string }) => Promise<{ ok: boolean; status?: string; message?: string }>
+    btScan: (payload?: { quick?: boolean }) => Promise<BluetoothScanResult>
+    btPair: (payload: {
+      deviceId: string
+      mac?: string
+      pin?: string
+    }) => Promise<BluetoothPairResult>
+    btConnect: (payload: {
+      mac: string
+      comPort?: string
+      printer?: string
+    }) => Promise<{ ok: boolean; status?: string; message?: string }>
+    btPrint: (payload: {
+      text: string
+      comPort: string
+      paper?: string
+    }) => Promise<{ ok: boolean; message?: string }>
+    openSettings: (target: 'bluetooth' | 'printers') => Promise<{ ok: boolean; message?: string }>
   }
   ai: {
     getConfig: () => Promise<{ apiKey?: string; model?: string }>

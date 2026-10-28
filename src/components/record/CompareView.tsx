@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { getReportCompare, getCompareTimeline, getRooms, exportReportExcel } from '../../services/rfidData'
 import { toast } from '../ui/toast'
 import { Spinner, EmptyState, Modal } from '../ui/badges'
+import { formatTanggalWaktuId } from '../../utils/format'
 
 export type TagRow = {
   tag_id: string
@@ -474,7 +475,7 @@ export default function CompareView() {
     const roomLabel = roomN != null ? rooms.find((r) => r.id_room === roomN)?.room : undefined
     let meta = `Periode: ${from} s.d. ${to}`
     meta += roomLabel ? ` · Ruangan: ${roomLabel}` : ' · Semua Ruangan'
-    meta += ` · Dicetak ${new Date().toLocaleString('id-ID')}`
+    meta += ` · Dicetak ${formatTanggalWaktuId()}`
     if (roomN != null && (room === '' || room !== roomN)) meta += ` · Node: ${roomLabel || roomN}`
     setPrintMeta(meta)
     setPrintRoom(roomN)

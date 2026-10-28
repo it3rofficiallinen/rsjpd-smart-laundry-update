@@ -7,6 +7,21 @@ import { Spinner } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import logo from '../assets/rsjpharkit.png'
 
+/**
+ * Rapikan alamat server yang diketik operator:
+ * - "192.168.1.10:8000" -> "http://192.168.1.10:8000"
+ * - buang spasi, garis miring di akhir, dan akhiran "/api"
+ */
+function normalizeServer(input: string): string {
+  let url = input.trim()
+  if (!url) return ''
+  if (!/^https?:\/\//i.test(url)) url = `http://${url}`
+  url = url.replace(/\/+$/, '')
+  url = url.replace(/\/api$/i, '')
+  return url
+}
+
+
 export default function LoginPage() {
   const [server, setServer] = useState(Config.ApiBaseUrl)
   const [email, setEmail] = useState('')
@@ -23,7 +38,9 @@ export default function LoginPage() {
 
     setLoading(true)
     try {
-      Config.setApiBaseUrl(server.trim())
+      const base = normalizeServer(server)
+      Config.setApiBaseUrl(base)
+      setServer(base)
       const res = await login(email.trim(), password)
       if (res.ok) {
         toast.success(`Selamat datang, ${res.data?.data?.user?.name || ''}`.trim())
@@ -78,6 +95,10 @@ export default function LoginPage() {
                   className="input pl-9"
                 />
               </div>
+              <p className="text-[11px] text-gray-400 mt-1">
+                Contoh: <span className="font-mono">http://192.168.1.10:8000</span> atau{' '}
+                <span className="font-mono">http://localhost:8000</span>
+              </p>
             </div>
 
             <div>

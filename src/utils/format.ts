@@ -11,3 +11,45 @@ export function formatDuration(hours: number): string {
   if (hrs < 1) return '< 1 jam'
   return `${hrs} jam`
 }
+
+const BULAN_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+]
+
+function toDateSafe(input?: string | number | Date): Date | null {
+  if (input === undefined || input === null || input === '') return new Date()
+  // Tanggal tanpa jam (YYYY-MM-DD) dibaca sebagai waktu lokal, bukan UTC.
+  if (typeof input === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input)) {
+    const d = new Date(`${input}T00:00:00`)
+    return Number.isNaN(d.getTime()) ? null : d
+  }
+  const d = input instanceof Date ? input : new Date(input)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+/** Tanggal Indonesia tanpa jam, contoh: "27 Oktober 2026". */
+export function formatTanggalId(input?: string | number | Date): string {
+  const d = toDateSafe(input)
+  if (!d) return typeof input === 'string' ? input : '-'
+  return `${d.getDate()} ${BULAN_ID[d.getMonth()]} ${d.getFullYear()}`
+}
+
+/** Tanggal + jam Indonesia, contoh: "27 Oktober 2026 16:05". */
+export function formatTanggalWaktuId(input?: string | number | Date): string {
+  const d = toDateSafe(input)
+  if (!d) return typeof input === 'string' ? input : '-'
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return `${formatTanggalId(d)} ${hh}:${mm}`
+}

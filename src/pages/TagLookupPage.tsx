@@ -4,12 +4,15 @@ import { lookupTags, saveToShadow } from '../services/rfidData'
 import { Spinner, EmptyState } from '../components/ui/badges'
 import { getStatusMeta } from '../config/config'
 import { toast } from '../components/ui/toast'
+import { usePrintPrompt } from '../store/printPrompt'
+import { printItemsFromRows, printDateLabel, printMeta, metaEntry } from '../services/printData'
 
 export default function TagLookupPage() {
   const [tags, setTags] = useState<TagRow[]>([])
   const [manualEpc, setManualEpc] = useState('')
   const [details, setDetails] = useState<Map<string, any>>(new Map())
   const [looking, setLooking] = useState(false)
+  const requestPrint = usePrintPrompt((s) => s.request)
 
   const look = async (epcs: string[]) => {
     if (epcs.length === 0) return
@@ -38,8 +41,15 @@ export default function TagLookupPage() {
   const doShadow = async () => {
     if (selectedEpcs.length === 0) return toast.warning('Tidak ada tag terdaftar yang dipilih')
     const res = await saveToShadow(selectedEpcs)
-    if (res.ok) toast.success(res.data?.message || 'Tag disimpan ke Shadow')
-    else toast.error(res.message || 'Gagal menyimpan ke shadow')
+    if (res.ok) {
+      toast.success(res.data?.message || 'Tag disimpan ke Shadow')
+      requestPrint({
+        title: 'Kirim ke Web',
+        note: res.data?.message || 'Data berhasil dikirim ke web',
+        meta: printMeta([metaEntry('Tanggal', printDateLabel())]),
+        items: printItemsFromRows(tags.filter((t) => t.registered === true)),
+      })
+    } else toast.error(res.message || 'Gagal menyimpan ke shadow')
   }
 
   const addManual = () => {

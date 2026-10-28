@@ -1,6 +1,7 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron')
 const path = require('path')
 const fs = require('fs')
+const { execFile } = require('child_process')
 const rfid = require('./rfid-bridge')
 
 const IPC = {
@@ -34,6 +35,16 @@ const IPC = {
   READER_LOCK_TAG: 'reader:lock-tag',
   READER_SAVE_FLASH: 'reader:save-flash',
   FILE_SAVE: 'file:save',
+  PRINT_LIST: 'print:list',
+  PRINT_HTML: 'print:html',
+  PRINT_PREVIEW: 'print:preview',
+  PRINT_BLUETOOTH: 'print:bluetooth',
+  PRINT_CONNECT: 'print:connect',
+  PRINT_BT_SCAN: 'print:bt-scan',
+  PRINT_BT_PAIR: 'print:bt-pair',
+  PRINT_BT_CONNECT: 'print:bt-connect',
+  PRINT_BT_PRINT: 'print:bt-print',
+  PRINT_OPEN_SETTINGS: 'print:open-settings',
   AI_GET_CONFIG: 'ai:get-config',
   AI_SET_CONFIG: 'ai:set-config',
   AI_ASK: 'ai:ask',
@@ -241,6 +252,663 @@ ipcMain.handle(IPC.FILE_SAVE, async (_e, payload) => {
   } catch (e) {
     return { ok: false, message: e?.message || 'Gagal menyimpan file.' }
   }
+})
+
+// --- Cetak (print) -------------------------------------------------------
+// Semua dokumen cetak dibuat di renderer sebagai HTML, lalu dicetak lewat
+// BrowserWindow tersembunyi. Mode silent dipakai supaya setelah operator
+// memilih printer + ukuran kertas, dokumen langsung tercetak tanpa dialog.
+
+let printWindow = null
+let printQueue = Promise.resolve()
+
+function paperMicrons(paper, heightMm) {
+  const key = String(paper || 'A4').toUpperCase()
+  if (key === 'F4') return { width: 215000, height: 330000 }
+  if (key === '80') return { width: 80000, height: Math.round(Math.max(100, heightMm || 180) * 1000) }
+  if (key === '58') return { width: 58000, height: Math.round(Math.max(100, heightMm || 200) * 1000) }
+  return { width: 210000, height: 297000 }
+}
+
+async function loadPrintWindow(html) {
+  if (!printWindow || printWindow.isDestroyed()) {
+    printWindow = new BrowserWindow({
+      show: false,
+      backgroundColor: '#ffffff',
+      webPreferences: { contextIsolation: true, sandbox: true },
+    })
+  }
+  await printWindow.loadURL('data:text/html;charset=UTF-8,' + encodeURIComponent(html))
+  return printWindow
+}
+
+ipcMain.handle(IPC.PRINT_LIST, async () => {
+  try {
+    const wc = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
+    if (!wc) return { ok: false, printers: [], message: 'Jendela utama tidak tersedia' }
+    const printers = await wc.getPrintersAsync()
+    return {
+      ok: true,
+      printers: printers.map((p) => ({
+        name: p.name,
+        displayName: p.displayName || p.name,
+        description: p.description || '',
+        isDefault: !!p.isDefault,
+        status: p.status,
+      })),
+    }
+  } catch (e) {
+    return { ok: false, printers: [], message: (e && e.message) || 'Gagal membaca daftar printer' }
+  }
+})
+
+ipcMain.handle(IPC.PRINT_HTML, async (_e, payload) => {
+  const { html, deviceName, paper, heightMm } = payload || {}
+  if (!html) return { ok: false, message: 'Dokumen cetak kosong' }
+
+  // Cetak berurutan supaya dua permintaan tidak saling menimpa dokumen.
+  const task = async () => {
+    try {
+      const win = await loadPrintWindow(html)
+      const result = await new Promise((resolve) => {
+        win.webContents.print(
+          {
+            silent: true,
+            printBackground: true,
+            deviceName: deviceName || undefined,
+            margins: { marginType: 'none' },
+            pageSize: paperMicrons(paper, heightMm),
+          },
+          (success, failureReason) => resolve({ success, failureReason }),
+        )
+      })
+      if (result.success) return { ok: true }
+      return { ok: false, message: result.failureReason || 'Printer menolak dokumen cetak' }
+    } catch (e) {
+      return { ok: false, message: (e && e.message) || 'Gagal mencetak' }
+    }
+  }
+
+  printQueue = printQueue.then(task, task)
+  return printQueue
+})
+
+ipcMain.handle(IPC.PRINT_PREVIEW, async (_e, payload) => {
+  const { html, title } = payload || {}
+  if (!html) return { ok: false, message: 'Dokumen cetak kosong' }
+  try {
+    const win = new BrowserWindow({
+      width: 920,
+      height: 1000,
+      title: title || 'Pratinjau Cetak',
+      autoHideMenuBar: true,
+      backgroundColor: '#ffffff',
+      webPreferences: { contextIsolation: true, sandbox: true },
+    })
+    await win.loadURL('data:text/html;charset=UTF-8,' + encodeURIComponent(html))
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, message: (e && e.message) || 'Gagal membuka pratinjau' }
+  }
+})
+
+// --- Bluetooth: cari printer POS + perangkat yang sudah tersandingkan ------
+
+const BT_PS_SCRIPT = `
+$ErrorActionPreference = 'SilentlyContinue'
+$devices = @()
+try {
+  $devices = Get-PnpDevice -Class Bluetooth -Status OK |
+    Select-Object -Property FriendlyName, InstanceId
+} catch {
+  $devices = Get-CimInstance Win32_PnPEntity |
+    Where-Object { $_.ClassGuid -eq '{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}' -and $_.Status -eq 'OK' } |
+    Select-Object -Property FriendlyName, InstanceId
+}
+# Port serial (termasuk Bluetooth) dibaca dari registry supaya cepat (<100 ms).
+$ports = @()
+try {
+  $sc = Get-ItemProperty 'HKLM:\\HARDWARE\\DEVICEMAP\\SERIALCOMM'
+  if ($sc) {
+    $ports = $sc.PSObject.Properties |
+      Where-Object { $_.Name -like '\\Device\\*' } |
+      ForEach-Object { [pscustomobject]@{ DeviceID = $_.Value; Name = $_.Name } }
+  }
+} catch {}
+@{ devices = @($devices); ports = @($ports) } | ConvertTo-Json -Depth 4 -Compress
+`
+
+// Nama perangkat/printer yang biasanya printer thermal (POS 58/80 mm).
+function looksLikeThermalPrinter(name) {
+  const s = String(name || '').toLowerCase()
+  if (!s) return false
+  if (/thermal|struk|receipt|bluetooth|printer\s*pos|pos\s*-?\s*\d{2}/.test(s)) return true
+  if (/(58|80)\s*mm/.test(s)) return true
+  return /(^|[^0-9])(58|80)([^0-9]|$)/.test(s)
+}
+
+ipcMain.handle(IPC.PRINT_BLUETOOTH, async () => {
+  try {
+    const wc = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
+    const printers = wc ? await wc.getPrintersAsync() : []
+    const info = (await runPowerShellJson(BT_PS_SCRIPT)) || {}
+
+    const devices = (Array.isArray(info.devices) ? info.devices : [])
+      .map((d) => ({
+        name: d.FriendlyName || '',
+        id: d.InstanceId || '',
+      }))
+      .filter((d) => !!d.name)
+      // Buang enumerator/protokol/audio bawaan Windows, sisakan perangkat nyata.
+      .filter(
+        (d) =>
+          !/enumerator|avrcp|protocol tdi|identification service|wireless bluetooth|bluetooth device \(/i.test(
+            d.name,
+          ),
+      )
+      .filter((d, i, arr) => arr.findIndex((x) => x.name === d.name) === i)
+
+    const ports = (Array.isArray(info.ports) ? info.ports : [])
+      .map((p) => {
+        const raw = String(p.Name || '')
+        const isBt = /bthmodem/i.test(raw)
+        return {
+          deviceId: String(p.DeviceID || ''),
+          name: isBt ? `Bluetooth serial (${raw.split('\\').pop() || 'BthModem'})` : raw,
+        }
+      })
+      .filter((p) => !!p.deviceId)
+
+    const thermal = printers
+      .filter((p) => looksLikeThermalPrinter(p.name) || looksLikeThermalPrinter(p.displayName))
+      .map((p) => ({
+        name: p.name,
+        displayName: p.displayName || p.name,
+        isDefault: !!p.isDefault,
+        status: p.status,
+      }))
+
+    const btPorts = ports.filter((p) => /bluetooth|serial over/i.test(p.name))
+
+    return {
+      ok: true,
+      thermalPrinters: thermal,
+      allPrinters: printers.map((p) => ({
+        name: p.name,
+        displayName: p.displayName || p.name,
+        isDefault: !!p.isDefault,
+        status: p.status,
+      })),
+      devices,
+      ports,
+      bluetoothPorts: btPorts,
+    }
+  } catch (e) {
+    return {
+      ok: false,
+      message: (e && e.message) || 'Gagal mencari printer Bluetooth',
+      thermalPrinters: [],
+      allPrinters: [],
+      devices: [],
+      ports: [],
+      bluetoothPorts: [],
+    }
+  }
+})
+
+ipcMain.handle(IPC.PRINT_CONNECT, async (_e, payload) => {
+  const name = String((payload && payload.printer) || '').trim()
+  if (!name) return { ok: false, message: 'Pilih printer dulu' }
+
+  // Cek status antrean cetak Windows: Normal + tidak WorkOffline berarti siap.
+  const safe = name.replace(/'/g, "''")
+  const script = `
+$ErrorActionPreference = 'Stop'
+try {
+  $p = Get-Printer -Name '${safe}'
+  [pscustomobject]@{ name = $p.Name; status = [string]$p.PrinterStatus; offline = [bool]$p.WorkOffline } | ConvertTo-Json -Compress
+} catch {
+  [pscustomobject]@{ name = '${safe}'; status = 'Tidak ditemukan'; offline = $true } | ConvertTo-Json -Compress
+}
+`
+  const info = await runPowerShellJson(script)
+  if (!info) return { ok: false, message: `Gagal memeriksa status printer "${name}".` }
+
+  const status = String(info.status || '-')
+  const offline = !!info.offline || !/^normal$/i.test(status)
+  if (offline) {
+    return {
+      ok: false,
+      status,
+      message: `Printer "${name}" belum tersambung (status: ${status}). Nyalakan printer, dekatkan Bluetooth, lalu coba lagi.`,
+    }
+  }
+  return { ok: true, status, message: `Tersambung ke "${name}"` }
+})
+
+ipcMain.handle(IPC.PRINT_OPEN_SETTINGS, async (_e, payload) => {
+  const target = payload && payload.target === 'printers' ? 'printers' : 'bluetooth'
+  const uri = target === 'printers' ? 'ms-settings:printers' : 'ms-settings:bluetooth'
+  try {
+    await shell.openExternal(uri)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, message: (e && e.message) || 'Gagal membuka pengaturan Windows' }
+  }
+})
+
+// --- Bluetooth printer: scan, sandingkan, sambung, cetak ESC/POS ----------
+
+const BT_AWAIT_HELPER = `
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation*'
+})[0]
+function Await($WinRtTask, $ResultType) {
+  $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+  $netTask = $asTask.Invoke($null, @($WinRtTask))
+  $netTask.Wait(-1) | Out-Null
+  $netTask.Result
+}
+`
+
+// Perangkat Bluetooth yang sudah tersandingkan + peta MAC -> COM port.
+const BT_SCAN_SCRIPT = `
+$ErrorActionPreference = 'SilentlyContinue'
+$devs = @()
+Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue |
+  Where-Object { $_.InstanceId -like 'BTHENUM\\DEV_*' } |
+  ForEach-Object {
+    $inst = [string]$_.InstanceId
+    $mac = ''
+    if ($inst.Length -ge 12) { $mac = $inst.Substring($inst.Length - 12) }
+    if ($mac -match '^[0-9A-Fa-f]{12}$') {
+      $devs += [pscustomobject]@{
+        name = [string]$_.FriendlyName
+        mac = $mac.ToUpper()
+        pnpStatus = [string]$_.Status
+      }
+    }
+  }
+
+$portMap = @{}
+Get-ChildItem 'HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\BTHENUM' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+  $dp = Join-Path $_.PSPath 'Device Parameters'
+  $port = (Get-ItemProperty -Path $dp -Name PortName -ErrorAction SilentlyContinue).PortName
+  if ($port) {
+    if ([string]$_.PSChildName -match '([0-9A-Fa-f]{12})') {
+      $portMap[$matches[1].ToUpper()] = [string]$port
+    }
+  }
+}
+
+$printers = @()
+Get-Printer -ErrorAction SilentlyContinue | ForEach-Object {
+  $printers += [pscustomobject]@{
+    name = [string]$_.Name
+    port = [string]$_.PortName
+    status = [string]$_.PrinterStatus
+    offline = [bool]$_.WorkOffline
+  }
+}
+
+$out = @()
+foreach ($d in $devs) {
+  $com = ''
+  if ($portMap.ContainsKey($d.mac)) { $com = [string]$portMap[$d.mac] }
+  $pr = $null
+  if ($com) {
+    $flat = $com -replace ':', ''
+    $pr = $printers | Where-Object { ($_.port -replace ':', '') -eq $flat } | Select-Object -First 1
+  }
+  $out += [pscustomobject]@{
+    mac = $d.mac
+    name = $d.name
+    paired = $true
+    pnpStatus = $d.pnpStatus
+    comPort = $com
+    printer = $(if ($pr) { $pr.name } else { '' })
+    printerStatus = $(if ($pr) { $pr.status } else { '' })
+    offline = $(if ($pr) { $pr.offline } else { $false })
+  }
+}
+@{ devices = @($out) } | ConvertTo-Json -Depth 5 -Compress
+`
+
+// Cari perangkat Bluetooth di sekitar yang belum tersandingkan (mode pairing).
+const BT_DISCOVER_SCRIPT = `
+$ErrorActionPreference = 'SilentlyContinue'
+${BT_AWAIT_HELPER}
+[Windows.Devices.Bluetooth.BluetoothDevice, Windows.Devices.Bluetooth, ContentType = WindowsRuntime] | Out-Null
+[Windows.Devices.Enumeration.DeviceInformation, Windows.Devices.Enumeration, ContentType = WindowsRuntime] | Out-Null
+[Windows.Devices.Enumeration.DeviceWatcher, Windows.Devices.Enumeration, ContentType = WindowsRuntime] | Out-Null
+
+$script:found = New-Object System.Collections.ArrayList
+$selector = [Windows.Devices.Bluetooth.BluetoothDevice]::GetDeviceSelectorFromPairingState($false)
+$watcher = [Windows.Devices.Enumeration.DeviceInformation]::CreateWatcher($selector)
+$added = [Windows.Foundation.TypedEventHandler[Windows.Devices.Enumeration.DeviceWatcher, Windows.Devices.Enumeration.DeviceInformation]] {
+  param($w, $info)
+  if ($info -and $info.Name) {
+    $script:found.Add([pscustomobject]@{ id = [string]$info.Id; name = [string]$info.Name }) | Out-Null
+  }
+}
+$watcher.add_Added($added) | Out-Null
+$watcher.Start()
+Start-Sleep -Seconds 9
+$watcher.Stop()
+@{ devices = @($script:found) } | ConvertTo-Json -Depth 5 -Compress
+`
+
+// Sandingkan (pair) perangkat. Coba PIN umum printer POS bila diminta.
+const BT_PAIR_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+${BT_AWAIT_HELPER}
+[Windows.Devices.Enumeration.DeviceInformation, Windows.Devices.Enumeration, ContentType = WindowsRuntime] | Out-Null
+[Windows.Devices.Enumeration.DeviceInformationCustomPairing, Windows.Devices.Enumeration, ContentType = WindowsRuntime] | Out-Null
+[Windows.Devices.Enumeration.DevicePairingKinds, Windows.Devices.Enumeration, ContentType = WindowsRuntime] | Out-Null
+[Windows.Devices.Enumeration.DevicePairingResult, Windows.Devices.Enumeration, ContentType = WindowsRuntime] | Out-Null
+[Windows.Devices.Enumeration.DevicePairingRequestedEventArgs, Windows.Devices.Enumeration, ContentType = WindowsRuntime] | Out-Null
+
+try {
+  $info = Await ([Windows.Devices.Enumeration.DeviceInformation]::CreateFromIdAsync('__DEVICE_ID__')) ([Windows.Devices.Enumeration.DeviceInformation])
+} catch {
+  $info = $null
+}
+if (-not $info) {
+  @{ ok = $false; status = 'NotFound'; message = 'Perangkat tidak ditemukan' } | ConvertTo-Json -Compress
+  exit 0
+}
+if ($info.Pairing.IsPaired) {
+  @{ ok = $true; status = 'AlreadyPaired'; message = 'Sudah tersandingkan' } | ConvertTo-Json -Compress
+  exit 0
+}
+
+$custom = $info.Pairing.Custom
+$handler = [Windows.Foundation.TypedEventHandler[Windows.Devices.Enumeration.DeviceInformationCustomPairing, Windows.Devices.Enumeration.DevicePairingRequestedEventArgs]] {
+  param($sender, $args)
+  try {
+    if ([string]$args.PairingKind -eq 'ProvidePin') { $args.Accept('__PIN__') } else { $args.Accept() }
+  } catch {}
+}
+$custom.add_PairingRequested($handler)
+try {
+  $kinds = [Windows.Devices.Enumeration.DevicePairingKinds]::ProvidePin -bor [Windows.Devices.Enumeration.DevicePairingKinds]::ConfirmOnly
+  $res = Await ($custom.PairAsync($kinds)) ([Windows.Devices.Enumeration.DevicePairingResult])
+  $status = [string]$res.Status
+  @{ ok = ($status -eq 'Paired'); status = $status } | ConvertTo-Json -Compress
+} catch {
+  @{ ok = $false; status = 'Error'; message = $_.Exception.Message } | ConvertTo-Json -Compress
+} finally {
+  try { $custom.remove_PairingRequested($handler) } catch {}
+}
+`
+
+// Setelah pairing, Windows membuat port serial. Tunggu sebentar lalu cari COM-nya.
+const BT_PORT_SCRIPT = `
+$ErrorActionPreference = 'SilentlyContinue'
+$mac = '__MAC__'.ToUpper()
+$portMap = @{}
+Get-ChildItem 'HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\BTHENUM' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+  $dp = Join-Path $_.PSPath 'Device Parameters'
+  $port = (Get-ItemProperty -Path $dp -Name PortName -ErrorAction SilentlyContinue).PortName
+  if ($port) {
+    if ([string]$_.PSChildName -match '([0-9A-Fa-f]{12})') {
+      $portMap[$matches[1].ToUpper()] = [string]$port
+    }
+  }
+}
+$com = ''
+if ($portMap.ContainsKey($mac)) { $com = [string]$portMap[$mac] }
+@{ comPort = $com } | ConvertTo-Json -Compress
+`
+
+const BT_PORT_TEST_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+$sp = New-Object System.IO.Ports.SerialPort '__PORT__', 9600, 'None', 8, 'One'
+$sp.ReadTimeout = 1500
+$sp.WriteTimeout = 3000
+try {
+  $sp.Open()
+  $sp.Close()
+  @{ ok = $true } | ConvertTo-Json -Compress
+} catch {
+  @{ ok = $false; message = $_.Exception.Message } | ConvertTo-Json -Compress
+} finally {
+  try { $sp.Dispose() } catch {}
+}
+`
+
+const BT_WRITE_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+$bytes = [Convert]::FromBase64String('__DATA__')
+$lastError = ''
+foreach ($baud in @(9600, 115200)) {
+  $sp = New-Object System.IO.Ports.SerialPort '__PORT__', $baud, 'None', 8, 'One'
+  $sp.ReadTimeout = 1500
+  $sp.WriteTimeout = 5000
+  try {
+    $sp.Open()
+    $sp.Write($bytes, 0, $bytes.Length)
+    $sp.BaseStream.Flush()
+    Start-Sleep -Milliseconds 700
+    $sp.Close()
+    @{ ok = $true; baud = $baud } | ConvertTo-Json -Compress
+    exit 0
+  } catch {
+    $lastError = $_.Exception.Message
+  } finally {
+    try { $sp.Dispose() } catch {}
+  }
+}
+@{ ok = $false; message = $lastError } | ConvertTo-Json -Compress
+`
+
+function runPowerShellJson(script, timeoutMs) {
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { windowsHide: true, timeout: timeoutMs || 20000, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout) => {
+        if (err) return resolve(null)
+        try {
+          return resolve(JSON.parse(String(stdout || '').trim() || '{}'))
+        } catch {
+          return resolve(null)
+        }
+      },
+    )
+  })
+}
+
+function macFromDeviceId(id) {
+  const raw = String(id || '')
+  const tail = raw.includes('-') ? raw.slice(raw.lastIndexOf('-') + 1) : raw
+  const hex = tail.replace(/[^0-9a-fA-F]/g, '').toUpperCase()
+  return hex.length === 12 ? hex : ''
+}
+
+function macPretty(mac) {
+  const m = String(mac || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase()
+  if (m.length !== 12) return m
+  return m.match(/.{2}/g).join(':')
+}
+
+async function scanBtDevices(quick) {
+  const [pairedRes, nearbyRes] = quick
+    ? [await runPowerShellJson(BT_SCAN_SCRIPT, 30000), null]
+    : await Promise.all([
+        runPowerShellJson(BT_SCAN_SCRIPT, 30000),
+        runPowerShellJson(BT_DISCOVER_SCRIPT, 30000),
+      ])
+  if (!pairedRes && !nearbyRes) {
+    return { ok: false, message: 'Gagal memindai Bluetooth. Pastikan Bluetooth komputer aktif.', devices: [] }
+  }
+
+  const paired = (Array.isArray(pairedRes && pairedRes.devices) ? pairedRes.devices : []).map((d) => ({
+    id: `Bluetooth#Bluetooth-PAIRED-${d.mac}`,
+    name: String(d.name || ''),
+    mac: String(d.mac || ''),
+    paired: true,
+    comPort: String(d.comPort || ''),
+    printer: String(d.printer || ''),
+    printerStatus: String(d.printerStatus || ''),
+    offline: !!d.offline,
+    pnpStatus: String(d.pnpStatus || ''),
+    source: 'paired',
+  }))
+
+  const known = new Set(paired.map((d) => d.mac).filter(Boolean))
+  const nearby = (Array.isArray(nearbyRes && nearbyRes.devices) ? nearbyRes.devices : [])
+    .map((d) => ({
+      id: String(d.id || ''),
+      name: String(d.name || ''),
+      mac: macFromDeviceId(d.id),
+      paired: false,
+      comPort: '',
+      printer: '',
+      printerStatus: '',
+      offline: false,
+      pnpStatus: '',
+      source: 'nearby',
+    }))
+    .filter((d) => !!d.name && !!d.id && !known.has(d.mac))
+
+  const devices = [...paired, ...nearby]
+    .filter((d) => !/avrcp|enumerator|protocol tdi|identification service|wireless bluetooth|bluetooth device \(/i.test(d.name))
+    .filter((d, i, arr) => arr.findIndex((x) => x.mac && x.mac === d.mac) === i || !d.mac)
+    .sort((a, b) => {
+      const score = (d) => (d.paired && d.printer && !d.offline ? 0 : d.paired ? 1 : 2)
+      const diff = score(a) - score(b)
+      if (diff !== 0) return diff
+      return a.name.localeCompare(b.name)
+    })
+
+  return {
+    ok: true,
+    devices,
+    message:
+      devices.length === 0
+        ? 'Tidak ada perangkat Bluetooth ditemukan. Nyalakan printer dan aktifkan mode pairing-nya.'
+        : '',
+  }
+}
+
+async function waitForBtPort(mac, timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 12000)
+  while (Date.now() < deadline) {
+    const res = await runPowerShellJson(BT_PORT_SCRIPT.replace('__MAC__', mac), 15000)
+    const com = String((res && res.comPort) || '')
+    if (com) return com
+    await new Promise((r) => setTimeout(r, 1200))
+  }
+  return ''
+}
+
+ipcMain.handle(IPC.PRINT_BT_SCAN, async (_e, payload) => {
+  try {
+    return await scanBtDevices(!!(payload && payload.quick))
+  } catch (e) {
+    return { ok: false, message: (e && e.message) || 'Gagal memindai Bluetooth', devices: [] }
+  }
+})
+
+ipcMain.handle(IPC.PRINT_BT_PAIR, async (_e, payload) => {
+  const id = String((payload && payload.deviceId) || '')
+  const mac = String((payload && payload.mac) || '')
+  if (!id) return { ok: false, message: 'Perangkat tidak valid' }
+
+  const pins = [String((payload && payload.pin) || '0000'), '1234', '1111']
+  let last = null
+  for (const pin of pins) {
+    const script = BT_PAIR_SCRIPT.replace('__DEVICE_ID__', id.replace(/'/g, "''")).replace('__PIN__', pin)
+    const res = await runPowerShellJson(script, 90000)
+    last = res
+    if (res && res.ok) break
+    // Hanya ulangi dengan PIN lain bila kegagalannya karena autentikasi.
+    const status = String((res && res.status) || '')
+    if (!/AuthenticationFailure|AuthenticationTimeout/i.test(status)) break
+  }
+
+  if (!last) return { ok: false, message: 'Gagal menyandingkan perangkat (tidak ada respons).' }
+  if (!last.ok) {
+    return {
+      ok: false,
+      status: String(last.status || ''),
+      message: `Gagal menyandingkan: ${last.message || last.status || 'tidak diketahui'}`,
+    }
+  }
+
+  const comPort = mac ? await waitForBtPort(mac) : ''
+  return {
+    ok: true,
+    status: String(last.status || 'Paired'),
+    comPort,
+    message: comPort
+      ? `Berhasil disandingkan (port ${comPort})`
+      : 'Berhasil disandingkan. Port serial belum muncul — klik Cari Printer lagi.',
+  }
+})
+
+ipcMain.handle(IPC.PRINT_BT_CONNECT, async (_e, payload) => {
+  const mac = String((payload && payload.mac) || '')
+  const comPort = String((payload && payload.comPort) || '')
+  const printer = String((payload && payload.printer) || '')
+
+  // Kalau printer punya antrean Windows, cek statusnya lebih dulu.
+  if (printer) {
+    const safe = printer.replace(/'/g, "''")
+    const info = await runPowerShellJson(
+      `$ErrorActionPreference = 'Stop'
+try {
+  $p = Get-Printer -Name '${safe}'
+  [pscustomobject]@{ status = [string]$p.PrinterStatus; offline = [bool]$p.WorkOffline } | ConvertTo-Json -Compress
+} catch {
+  [pscustomobject]@{ status = 'Tidak ditemukan'; offline = $true } | ConvertTo-Json -Compress
+}`,
+      20000,
+    )
+    const status = String((info && info.status) || '-')
+    const offline = !info || !!info.offline || !/^normal$/i.test(status)
+    if (!offline) return { ok: true, status, message: `Tersambung ke ${printer}` }
+  }
+
+  if (comPort) {
+    const res = await runPowerShellJson(BT_PORT_TEST_SCRIPT.replace(/__PORT__/g, comPort), 30000)
+    if (res && res.ok) {
+      return { ok: true, status: 'Serial OK', message: `Tersambung lewat ${comPort}` }
+    }
+    if (printer) {
+      return {
+        ok: false,
+        status: 'Offline',
+        message: `Printer "${printer}" belum aktif (${comPort} tidak merespons). Nyalakan printer dan dekatkan Bluetooth.`,
+      }
+    }
+    return {
+      ok: false,
+      status: 'Serial gagal',
+      message: `Port ${comPort} tidak merespons: ${(res && res.message) || 'perangkat mati/jauh'}`,
+    }
+  }
+
+  if (mac) return { ok: false, message: 'Perangkat belum punya port cetak. Sandingkan ulang lalu coba lagi.' }
+  return { ok: false, message: 'Pilih perangkat Bluetooth dulu' }
+})
+
+ipcMain.handle(IPC.PRINT_BT_PRINT, async (_e, payload) => {
+  const text = String((payload && payload.text) || '')
+  const comPort = String((payload && payload.comPort) || '')
+  if (!text) return { ok: false, message: 'Isi cetak kosong' }
+  if (!comPort) return { ok: false, message: 'Port Bluetooth belum tersedia' }
+
+  const raw = '\x1b\x40' + text.replace(/\r/g, '') + '\n\n'
+  const data = Buffer.from(raw, 'latin1').toString('base64')
+
+  const script = BT_WRITE_SCRIPT.replace('__PORT__', comPort).replace('__DATA__', data)
+  const res = await runPowerShellJson(script, 40000)
+  if (res && res.ok) return { ok: true }
+  return { ok: false, message: (res && res.message) || `Gagal mengirim data ke ${comPort}` }
 })
 
 // --- AI (Google Gemini) helper ---
