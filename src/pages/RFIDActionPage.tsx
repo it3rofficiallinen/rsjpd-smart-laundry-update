@@ -67,7 +67,7 @@ export default function RFIDActionPage() {
       let res: any = null
       switch (actionModal.type) {
         case 'storage-in':
-          res = await doStorageIn(selected)
+          res = await doStorageIn(selected, officer?.name || '')
           break
         case 'storage-out':
           if (!roomId) return toast.warning('Pilih ruangan tujuan')
@@ -86,7 +86,7 @@ export default function RFIDActionPage() {
           res = await doLaundryOut(selected)
           break
         case 'sitanala':
-          res = await doSitanalaComplete(selected)
+          res = await doSitanalaComplete(selected, officer?.name || '')
           break
         case 'pemusnahan':
           res = await doPemusnahan(selected, {
@@ -347,7 +347,7 @@ export default function RFIDActionPage() {
                   <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
                 </Field>
                 <Field label="Tanggal">
-                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" />
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" disabled />
                 </Field>
               </>
             )}
@@ -370,11 +370,11 @@ export default function RFIDActionPage() {
                   <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
                 </Field>
                 <Field label="Tanggal">
-                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" />
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" disabled />
                 </Field>
                 {selectedRegisteredStatuses.length > 0 &&
                   selectedRegisteredStatuses.every((s) => s === 'GD' || s === 'LB') && (
-                    <Field label="Keterangan (opsional)">
+                    <Field label="Keterangan">
                       <input value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="Catatan laundry" />
                     </Field>
                   )}
@@ -389,16 +389,21 @@ export default function RFIDActionPage() {
                 <Field label="Alasan Pemusnahan">
                   <input value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="Alasan pemusnahan" />
                 </Field>
-                <Field label="Tanggal (opsional)">
-                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" />
+                <Field label="Tanggal">
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" disabled />
                 </Field>
               </>
             )}
 
-            {(actionModal.type === 'storage-in' || actionModal.type === 'laundry-out' || actionModal.type === 'sitanala') && (
+            {(actionModal.type === 'laundry-out') && (
               <p className="text-sm text-emerald-600 bg-emerald-50 rounded-lg px-3 py-2">
                 Aksi ini tidak memerlukan data tambahan.
               </p>
+            )}
+            {(actionModal.type === 'storage-in' || actionModal.type === 'sitanala') && (
+              <Field label="Petugas">
+                <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
+              </Field>
             )}
 
             <div className="flex gap-3 pt-2">
@@ -440,7 +445,7 @@ function isExcludedRoom(name: string): boolean {
 }
 
 function needOfficer(type: string): boolean {
-  return type === 'storage-out' || type === 'laundry-in' || type === 'pemusnahan'
+  return type === 'storage-out' || type === 'storage-in' || type === 'laundry-in' || type === 'sitanala' || type === 'pemusnahan'
 }
 
 function todayISO(date?: Date): string {

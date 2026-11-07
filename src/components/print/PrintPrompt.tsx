@@ -154,7 +154,7 @@ export default function PrintPrompt() {
   const scanBt = useCallback(async () => {
     setBtScanning(true)
     setBtMessage('')
-    const res = await scanBluetoothDevices()
+    const res = await scanBluetoothDevices(true)
     setBtScanning(false)
     setBtScanned(true)
     setBtDevices(res.devices)

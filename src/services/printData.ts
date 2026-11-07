@@ -5,10 +5,11 @@ import { formatTanggalId, formatTanggalWaktuId } from '../utils/format'
 // Mengubah baris hasil scan (TagRow) menjadi item yang siap dicetak.
 
 export function printItemFromRow(row: TagRow): PrintItem {
-  const name = [row.item_name, row.part, row.size].filter(Boolean).join(' ').trim()
+  const name = [row.item_name].filter(Boolean).join(' ').trim()
   return {
     epc: row.epc,
     name: name || undefined,
+    size: row.size || undefined,
     number: row.number,
     washing: row.washing,
     registered: row.registered,

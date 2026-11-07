@@ -21,6 +21,7 @@ export interface UserModel {
   name: string
   access: number
   hospital: string
+  photo?: string
 }
 
 export interface TagInfo {

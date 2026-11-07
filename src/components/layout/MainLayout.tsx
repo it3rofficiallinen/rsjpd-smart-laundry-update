@@ -6,6 +6,8 @@ import {
   IconRfid,
   IconLaundry,
   IconArchive,
+  IconTag,
+  IconBasket,
   IconSettings,
   IconSearch,
   IconLogout,
@@ -16,6 +18,7 @@ import {
 } from '../icons'
 import { ReaderBadge } from '../ui/badges'
 import { getRoleLabel, logout } from '../../services/auth'
+import { Config } from '../../config/config'
 import RfidReaderService from '../../services/rfid'
 import { toast } from '../ui/toast'
 import logo from '../../assets/rsjpharkit.png'
@@ -28,7 +31,7 @@ interface NavItem {
   label: string
   icon: React.ReactNode
   path?: string
-  children?: ({ label?: string; path?: string; badge?: string; type?: 'link' | 'group' })[]
+  children?: ({ label?: string; path?: string; badge?: string; type?: 'link' | 'group'; icon?: React.ReactNode })[]
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -39,8 +42,8 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Laundry Kotor',
     icon: <IconLaundry />,
     children: [
-      { label: 'Masuk Laundry Kotor', path: '/laundry/kotor' },
-      { label: 'Proses Sitanala', path: '/laundry/sitanala' },
+      { label: 'Masuk Laundry Kotor', path: '/laundry/kotor', icon: <IconLaundry className="w-4 h-4" /> },
+      { label: 'Proses Sitanala', path: '/laundry/sitanala', icon: <IconLaundry className="w-4 h-4" /> },
     ],
   },
   {
@@ -48,8 +51,8 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Laundry Bersih',
     icon: <IconLaundry />,
     children: [
-      { label: 'Masuk Laundry Bersih', path: '/laundry/bersih' },
-      { label: 'Kirim ke Ruangan', path: '/laundry/ruangan' },
+      { label: 'Masuk Laundry Bersih', path: '/laundry/bersih', icon: <IconLaundry className="w-4 h-4" /> },
+      { label: 'Kirim ke Ruangan', path: '/laundry/ruangan', icon: <IconBasket className="w-4 h-4" /> },
     ],
   },
   {
@@ -57,8 +60,8 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Penyimpanan',
     icon: <IconArchive />,
     children: [
-      { label: 'Simpan Lemari', path: '/laundry/lemari' },
-      { label: 'Register Tags', path: '/register-tags' },
+      { label: 'Simpan Lemari', path: '/laundry/lemari', icon: <IconArchive className="w-4 h-4" /> },
+      { label: 'Register Tags', path: '/register-tags', icon: <IconTag className="w-4 h-4" /> },
     ],
   },
   { key: 'lookup', label: 'Cari Tag', icon: <IconSearch />, path: '/tag-lookup' },
@@ -169,6 +172,7 @@ export default function MainLayout() {
     setOverflowOpen(false)
   }
 
+  const avatarUrl = user?.photo ? `${Config.ApiBaseUrl}/storage/${user.photo}` : null
   const initialLetter = (user?.name || '?').charAt(0).toUpperCase()
 
   return (
@@ -255,9 +259,10 @@ export default function MainLayout() {
                                   ? 'bg-primary/15 text-primary font-medium'
                                   : 'text-gray-400 hover:text-white hover:bg-white/5'
                               }`}
-                            >
-                              {c.label}
-                            </button>
+>
+                               {c.icon && <span className="shrink-0">{c.icon}</span>}
+                               {c.label}
+                             </button>
                           ),
                         )}
                       </div>
@@ -343,7 +348,11 @@ export default function MainLayout() {
                 className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-gray-50 transition-colors"
               >
                 <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-emerald-400 text-white flex items-center justify-center font-semibold text-sm shadow-md shadow-primary/20">
-                  {initialLetter}
+                  {avatarUrl ? (
+                    <img src={avatarUrl} alt="Foto profil" className="w-full h-full object-cover rounded-full" />
+                  ) : (
+                    initialLetter
+                  )}
                 </div>
                 <div className="hidden md:block text-left">
                   <p className="text-sm font-medium text-gray-800 leading-tight">{user?.name || 'User'}</p>
@@ -362,8 +371,19 @@ export default function MainLayout() {
               {profileOpen && (
                 <div className="absolute right-0 top-full mt-2 w-64 bg-white rounded-xl shadow-menu border border-gray-100 overflow-hidden animate-fade-in-up z-50">
                   <div className="px-4 py-4 border-b border-gray-50">
-                    <p className="font-semibold text-gray-800 text-sm">{user?.name || 'User'}</p>
-                    <p className="text-xs text-gray-400 mt-0.5">{user?.email || ''}</p>
+                    <div className="flex items-center gap-3">
+                      {avatarUrl ? (
+                        <img src={avatarUrl} alt="Foto profil" className="w-10 h-10 object-cover rounded-full" />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-emerald-400 flex items-center justify-center font-bold text-sm">
+                          {initialLetter}
+                        </div>
+                      )}
+                      <div className="text-left">
+                        <p className="font-semibold text-gray-800 text-sm">{user?.name || 'User'}</p>
+                        <p className="text-xs text-gray-400 mt-0.5">{user?.email || ''}</p>
+                      </div>
+                    </div>
                     <div className="flex items-center gap-1.5 mt-2">
                       <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
                         {getRoleLabel(user?.access)}

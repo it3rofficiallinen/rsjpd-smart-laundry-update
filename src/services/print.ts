@@ -17,6 +17,7 @@ export type PrintPaper = 'A4' | 'F4' | '58' | '80'
 export interface PrintItem {
   epc: string
   name?: string
+  size?: string
   number?: string
   washing?: number | null
   registered?: boolean
@@ -438,12 +439,12 @@ export function buildEscPosText(doc: PrintDoc, paper: PrintPaper): string {
       wrapText(line, width, '   ').forEach((l) => lines.push(l))
       return
     }
-    const name = [item.name || 'barang terdaftar', item.number].filter(Boolean).join(' ')
-    const wash =
-      item.washing !== undefined && item.washing !== null ? ` - cucian ${item.washing}x` : ''
-    const detail = ` - ${name}${wash}`
-    const first = `${head}${detail}`
-    wrapText(first, width, '   ').forEach((l) => lines.push(l))
+    // Tag ID di baris sendiri, detail di baris berikutnya agar rapi.
+    lines.push(head)
+    const readable = [item.name || 'barang terdaftar', item.number].filter(Boolean).join(' ')
+    lines.push(`    ${readable}`)
+    const sizeWash = [item.size, item.washing !== undefined && item.washing !== null ? `Cucian ${item.washing}x` : ''].filter(Boolean).join(' ')
+    if (sizeWash) lines.push(`    ${sizeWash}`)
   })
 
   lines.push(rule)

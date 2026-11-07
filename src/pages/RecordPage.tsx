@@ -272,6 +272,20 @@ export default function RecordPage() {
     if (!items) return loading ? <Spinner /> : <EmptyState title="Tidak ada data" />
     const locTotal = (items.locations ?? []).reduce((a: number, l: any) => a + Number(l.total || 0), 0)
     const washTotal = (items.washing ?? []).reduce((a: number, w: any) => a + Number(w.total || 0), 0)
+    const washSegments = (items.washing ?? []).map((w: any) => {
+      const label = String(w.status_condition || 'Tidak diketahui')
+      const washColor: Record<string, string> = {
+        'Sangat Baik': '#0d6efd',
+        Baik: '#198754',
+        'Kurang Baik': '#ffc107',
+        'Perlu Diganti': '#dc3545',
+      }
+      return {
+        label,
+        value: Number(w.total || 0),
+        color: washColor[label] ?? '#64748b',
+      }
+    })
     return (
       <div className="space-y-5">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -288,11 +302,7 @@ export default function RecordPage() {
           </Card>
           <Card title="Kondisi Cuci">
             <DonutChart
-              segments={(items.washing ?? []).map((w: any, i: number) => ({
-                label: String(w.status_condition),
-                value: Number(w.total || 0),
-                color: CHART_COLORS[(i + 3) % CHART_COLORS.length],
-              }))}
+              segments={washSegments}
               centerLabel="Barang"
               centerValue={washTotal}
             />

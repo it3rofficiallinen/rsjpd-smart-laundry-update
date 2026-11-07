@@ -736,7 +736,7 @@ function macPretty(mac) {
 
 async function scanBtDevices(quick) {
   const [pairedRes, nearbyRes] = quick
-    ? [await runPowerShellJson(BT_SCAN_SCRIPT, 30000), null]
+    ? [await runPowerShellJson(BT_SCAN_SCRIPT, 2000), null]
     : await Promise.all([
         runPowerShellJson(BT_SCAN_SCRIPT, 30000),
         runPowerShellJson(BT_DISCOVER_SCRIPT, 30000),

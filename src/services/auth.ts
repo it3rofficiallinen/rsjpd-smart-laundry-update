@@ -16,6 +16,7 @@ export interface LoginResponse {
       phone?: string
       access: number
       hospital: string
+      photo?: string
     }
   }
 }
@@ -46,6 +47,7 @@ export async function login(email: string, password: string): Promise<ApiResult<
       email: u.email,
       access: u.access,
       hospital: u.hospital,
+      photo: u.photo ?? undefined,
     }
     Config.ApiBaseUrl = ApiService.getBaseUrl()
     // setUser juga memasang Authorization: Bearer <token> ke Config (kosong bila
@@ -70,12 +72,13 @@ export function getRoleLabel(access?: number): string {
   return 'Operator'
 }
 
-export function formatDate(dateStr?: string): string {
+export function formatDate(dateStr?: string | null): string {
   if (!dateStr) return '-'
   try {
-    const d = new Date(dateStr)
+    const d = parseUtcToWib(dateStr)
     if (isNaN(d.getTime())) return dateStr
     return d.toLocaleDateString('id-ID', {
+      timeZone: 'Asia/Jakarta',
       day: 'numeric',
       month: 'long',
       year: 'numeric',
@@ -85,12 +88,13 @@ export function formatDate(dateStr?: string): string {
   }
 }
 
-export function formatDateTime(dateStr?: string): string {
+export function formatDateTime(dateStr?: string | null): string {
   if (!dateStr) return '-'
   try {
-    const d = new Date(dateStr)
+    const d = parseUtcToWib(dateStr)
     if (isNaN(d.getTime())) return dateStr
     return d.toLocaleDateString('id-ID', {
+      timeZone: 'Asia/Jakarta',
       day: 'numeric',
       month: 'short',
       year: 'numeric',
@@ -100,6 +104,24 @@ export function formatDateTime(dateStr?: string): string {
   } catch {
     return dateStr
   }
+}
+
+/**
+ * Backend DB menyimpan timestamp UTC (tanpa info zona). Jika string tidak
+ * mengandung zona waktu, perlakukan sebagai UTC lalu tampilkan dalam WIB
+ * (Asia/Jakarta) agar jam tidak selisih.
+ */
+function parseUtcToWib(dateStr: string): Date {
+  const trimmed = dateStr.trim()
+  const hasTimezone = /[Zz]$|[+-]\d{2}:?\d{2}$/.test(trimmed)
+  if (hasTimezone) {
+    return new Date(trimmed)
+  }
+  // Backend menyimpan waktu dalam WIB (Asia/Jakarta); perlakukan sebagai +07:00
+  if (trimmed.includes(' ')) {
+    return new Date(trimmed.replace(' ', 'T') + '+07:00')
+  }
+  return new Date(trimmed + 'T00:00:00+07:00')
 }
 
 export { getStatusMeta }

@@ -6,7 +6,7 @@ import { Spinner } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import RfidReaderService from '../services/rfid'
 import { useAuth } from '../store/auth'
-import { formatDateTime } from '../services/auth'
+import { formatDate } from '../services/auth'
 import { formatDuration } from '../utils/format'
 
 const EXCLUDED_ROOM_KEYWORDS = [
@@ -372,7 +372,7 @@ export default function DashboardPage() {
                             {Number(r.total) > 0 ? `${Number(r.total)} item` : '-'}
                           </p>
                           <p className="text-xs text-gray-400">
-                            {r.last_used ? `Dipakai: ${formatDateTime(r.last_used)}` : '-'}
+                            {r.last_used ? `Dipakai: ${formatDate(r.last_used)}` : '-'}
                           </p>
                         </div>
                       </button>

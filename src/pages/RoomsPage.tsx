@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { getRoomRecapAll } from '../services/rfidData'
 import { Spinner, EmptyState } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
-import { formatDateTime } from '../services/auth'
+import { formatDate } from '../services/auth'
 
 const EXCLUDED_ROOM_KEYWORDS = [
   'gudang pusat',
@@ -160,7 +160,7 @@ export default function RoomsPage() {
                   </div>
                   <div className="flex items-center justify-between text-xs text-gray-500">
                     <span>Terakhir dipakai</span>
-                    <span className="font-medium">{r.last_used ? formatDateTime(r.last_used) : '-'}</span>
+                    <span className="font-medium">{r.last_used ? formatDate(r.last_used) : '-'}</span>
                   </div>
                 </div>
                 <div

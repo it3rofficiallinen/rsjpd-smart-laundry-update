@@ -5,7 +5,6 @@ import { toast } from '../components/ui/toast'
 import {
   doLaundryIn,
   doLaundryInSitanala,
-  doLaundryOut,
   doSitanalaComplete,
   doStorageIn,
   doStorageOut,
@@ -86,7 +85,7 @@ export default function LaundryPage() {
   const requestPrint = usePrintPrompt((s) => s.request)
 
   const meta = MODES[mode || 'kotor'] || MODES.kotor
-  const needsForm = mode === 'kotor' || mode === 'ruangan'
+  const needsForm = mode === 'kotor' || mode === 'ruangan' || mode === 'sitanala' || mode === 'bersih' || mode === 'lemari'
 
   // Reset form + muat ruangan tujuan utk mode ruangan
   useEffect(() => {
@@ -129,7 +128,9 @@ export default function LaundryPage() {
       ? (Number(weight) || 0) > 0 && officer != null
       : mode === 'ruangan'
         ? roomId !== '' && officer != null
-        : true
+        : mode === 'sitanala' || mode === 'bersih' || mode === 'lemari'
+          ? officer != null
+          : true
 
   // Susun dokumen cetak dari tag yang baru dikirim. Dipanggil sebelum form
   // direset supaya tanggal/petugas/berat masih terbaca.
@@ -173,11 +174,17 @@ export default function LaundryPage() {
           date: date || undefined,
         })
       } else if (mode === 'sitanala') {
-        res = await doLaundryOut(selected)
+        res = await doLaundryInSitanala(selected, {
+          weight: Number(weight) || 0,
+          danger,
+          officer: officer?.name || '',
+          reason: reason || undefined,
+          date: date || undefined,
+        })
       } else if (mode === 'bersih') {
-        res = await doSitanalaComplete(selected)
+        res = await doSitanalaComplete(selected, officer?.name || '')
       } else if (mode === 'lemari') {
-        res = await doStorageIn(selected)
+        res = await doStorageIn(selected, officer?.name || '')
       }
       if (res?.ok) {
         toast.success(res.data?.message || 'Berhasil')
@@ -282,7 +289,7 @@ export default function LaundryPage() {
               </div>
               {allGDorLB && (
                 <div>
-                  <label className="label">Keterangan (opsional)</label>
+                  <label className="label">Keterangan</label>
                   <input value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="Catatan" />
                 </div>
               )}
@@ -354,10 +361,16 @@ export default function LaundryPage() {
               </div>
             </>
           )}
+          {((mode as string) === 'sitanala' || (mode as string) === 'bersih' || (mode as string) === 'lemari') && (
+            <div>
+              <label className="label">Petugas *</label>
+              <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={mode} />
+            </div>
+          )}
 
           <div>
-            <label className="label">Tanggal (opsional)</label>
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" />
+            <label className="label">Tanggal</label>
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" disabled />
           </div>
 
           {validTags.length > 0 && (

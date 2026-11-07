@@ -99,8 +99,8 @@ export const STATUS_META: Record<
   TS: { label: 'Tersimpan', color: '#3b82f6', bg: '#eff6ff', border: '#bfdbfe' },
   DG: { label: 'Sedang Digunakan', color: '#10b981', bg: '#ecfdf5', border: '#a7f3d0' },
   LK: { label: 'Laundry Kotor', color: '#f59e0b', bg: '#fffbeb', border: '#fde68a' },
-  SN: { label: 'Proses Sitanala', color: '#8b5cf6', bg: '#f5f3ff', border: '#ddd6fe' },
-  LB: { label: 'Laundry Bersih', color: '#06b6d4', bg: '#ecfeff', border: '#a5f3fc' },
+  SN: { label: 'Masuk Proses Sitanala', color: '#8b5cf6', bg: '#f5f3ff', border: '#ddd6fe' },
+  LB: { label: 'Masuk Laundry Bersih', color: '#06b6d4', bg: '#ecfeff', border: '#a5f3fc' },
   PS: { label: 'Pemusnahan', color: '#ef4444', bg: '#fef2f2', border: '#fecaca' },
 }
 
@@ -109,8 +109,8 @@ export const DASHBOARD_CARDS = [
   { code: 'TS', label: 'Tersimpan', bg: '#2ecc71' },
   { code: 'DG', label: 'Digunakan', bg: '#f1c40f' },
   { code: 'LK', label: 'Laundry Kotor', bg: '#e67e22' },
-  { code: 'SN', label: 'Sitanala', bg: '#9b59b6' },
-  { code: 'LB', label: 'Laundry Bersih', bg: '#1abc9c' },
+  { code: 'SN', label: 'Masuk Proses Sitanala', bg: '#9b59b6' },
+  { code: 'LB', label: 'Masuk Laundry Bersih', bg: '#1abc9c' },
   { code: 'PS', label: 'Pemusnahan', bg: '#95a5a6' },
 ]
 

@@ -168,9 +168,9 @@ export async function sendTagsToWeb(tagIds: string[], userId?: number): Promise<
 
 // --- Workflow actions ---
 
-export async function doStorageIn(tagIds: string[]): Promise<ApiResult<any>> {
+export async function doStorageIn(tagIds: string[], officer: string): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/storage-in`
-  const res = await apiPost(url, { tag_ids: tagIds.join(',') })
+  const res = await apiPost(url, { tag_ids: tagIds.join(','), officer })
   clearApiCache()
   return res
 }
@@ -221,9 +221,9 @@ export async function doLaundryOut(tagIds: string[]): Promise<ApiResult<any>> {
   return res
 }
 
-export async function doSitanalaComplete(tagIds: string[]): Promise<ApiResult<any>> {
+export async function doSitanalaComplete(tagIds: string[], officer: string): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/sitanala-complete`
-  const res = await apiPost(url, { tag_ids: tagIds.join(',') })
+  const res = await apiPost(url, { tag_ids: tagIds.join(','), officer })
   clearApiCache()
   return res
 }

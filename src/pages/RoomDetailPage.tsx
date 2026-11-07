@@ -4,6 +4,7 @@ import { getRoomDetailFull, adminUpdateRoom, doLaundryIn } from '../services/rfi
 import { Spinner, EmptyState } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { useAuth } from '../store/auth'
+import { formatDate, formatDateTime } from '../services/auth'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 import { usePrintPrompt } from '../store/printPrompt'
 import { printItemsFromRows, printDateLabel, printMeta, metaEntry } from '../services/printData'
@@ -23,14 +24,7 @@ import {
 const PALETTE = ['#198754', '#0dcaf0', '#ffc107', '#dc3545', '#0d6efd', '#6f42c1', '#fd7e14', '#20c997', '#d63384', '#6610f2']
 
 function fmtDate(value: string | null | undefined): string {
-  if (!value) return '-'
-  try {
-    const d = new Date(value)
-    if (isNaN(d.getTime())) return value
-    return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
-  } catch {
-    return String(value)
-  }
+  return formatDate(value)
 }
 
 function gbyDate(data: any[], field: string, countField: string): { date: string; total: number }[] {
