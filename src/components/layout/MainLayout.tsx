@@ -83,18 +83,22 @@ export default function MainLayout() {
   const [showLogout, setShowLogout] = useState(false)
   const [overflowOpen, setOverflowOpen] = useState(false)
   const profileRef = useRef<HTMLDivElement>(null)
+  const navRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const location = useLocation()
   const { user } = useAuth()
 
   useEffect(() => {
-    if (location.pathname.startsWith('/laundry/kotor')) setOpenGroup('laundry-kotor')
-    if (location.pathname.startsWith('/laundry/sitanala')) setOpenGroup('laundry-kotor')
-    if (location.pathname.startsWith('/laundry/bersih')) setOpenGroup('laundry-bersih')
-    if (location.pathname.startsWith('/laundry/ruangan')) setOpenGroup('laundry-bersih')
-    if (location.pathname.startsWith('/laundry/lemari')) setOpenGroup('storage')
     if (collapsed) setOpenGroup(null)
   }, [location, collapsed])
+
+  useEffect(() => {
+    if (!navRef.current) return
+    const active = navRef.current.querySelector<HTMLElement>('.bg-primary, .bg-primary\\/15')
+    if (active) {
+      active.scrollIntoView({ block: 'center', inline: 'nearest' })
+    }
+  }, [location.pathname])
 
   useEffect(() => {
     const refresh = () => RfidReaderService.getStatus().then((s) => setReaderConnected(!!s?.connected))
@@ -211,7 +215,7 @@ export default function MainLayout() {
           </button>
 
           {/* Nav */}
-          <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
+          <nav ref={navRef} className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
             {NAV_ITEMS.map((item) => {
               const active = isActive(item.path)
               const childActive = item.children?.some((c) => c.type !== 'group' && c.path && isChildActive(c.path))

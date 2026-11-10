@@ -174,21 +174,10 @@ export default function ReaderSettingsPage() {
       setPort(String(s.port))
     }
 
-    const cfg = s.settings || {}
-    setAntennas(fitLength(cfg.antennas || [], detected, false))
-    const pw = Array.isArray(cfg.power) ? cfg.power : [cfg.power ?? 33]
-    setPower(fitLength(pw, detected, pw[0] ?? 33))
-    setSession(cfg.session ?? 0)
-    setQValue(cfg.qValue ?? 4)
-    setTarget(cfg.target ?? 0)
-    setFastFlag(cfg.fastFlag ?? 0)
-    setScanTime(cfg.scanTime ?? 10)
-    setBeep(!!cfg.beep)
-    if (cfg.region && typeof cfg.region.band === 'number') setRegionBand(String(cfg.region.band))
-    if (typeof cfg.workMode === 'number') setWorkMode(String(cfg.workMode))
-    if (typeof cfg.retryTimes === 'number') setRetryTimes(String(cfg.retryTimes))
-    if (typeof cfg.drm === 'number') setDrm(String(cfg.drm))
-    if (typeof cfg.intervalMs === 'number') setIntervalMs(String(cfg.intervalMs))
+    // Baca setting dari reader dihindari di sini agar nilai profil (localStorage)
+    // tidak ditimpa oleh default reader saat belum disimpan ke flash.
+    // Pengaturan dari reader hanya dibaca saat user klik "Baca Info Reader"
+    // atau "Baca Daya Antena" secara eksplisit.
   }
 
   useEffect(() => {
@@ -290,6 +279,20 @@ export default function ReaderSettingsPage() {
       if (!res.ok) toast.error(res.message || 'Reader menolak sebagian parameter')
       else if (res.message) toast.success(res.message)
       else toast.success('Pengaturan reader disimpan')
+
+      // Persist ke localStorage agar setting tetap berlaku setelah reader
+      // disconnect dan connect ulang (tidak kembali ke default reader).
+      saveReaderProfile({
+        ip: ip.trim(),
+        port: Number(port) || 6000,
+        useCom,
+        comPort: Number(comPort) || 1,
+        baud: Number(baud) || 57600,
+        antennas: fitLength(antennas, antennaCount, false),
+        power: fitLength(power, antennaCount, 33),
+        beep,
+      })
+
       await refresh()
     } finally {
       setSaving(false)
