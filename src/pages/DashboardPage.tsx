@@ -1,28 +1,16 @@
 import { useState, useEffect, useCallback, useRef, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getDashboard, getRoomRecapAll, getStatusDetail } from '../services/rfidData'
-import { DASHBOARD_CARDS } from '../config/config'
+import { DASHBOARD_CARDS, isExcludedRoom } from '../config/config'
 import { Spinner } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import RfidReaderService from '../services/rfid'
 import { useAuth } from '../store/auth'
+import { useAppConfig } from '../store/appConfig'
 import { formatDate } from '../services/auth'
 import { formatDuration } from '../utils/format'
 
-const EXCLUDED_ROOM_KEYWORDS = [
-  'gudang pusat',
-  'pemusnahan',
-  'lemari penyimpanan',
-  'laundry bersih',
-  'laundry kotor',
-  'pencucian',
-  'sitanala',
-]
 
-function isExcludedRoom(name: string): boolean {
-  const n = (name || '').toLowerCase()
-  return EXCLUDED_ROOM_KEYWORDS.some((k) => n === k || n.includes(k))
-}
 
 function Pagination({
   page,
@@ -91,7 +79,7 @@ const STATUS_LABELS: Record<string, string> = {
   TS: 'Tersimpan',
   DG: 'Sedang Digunakan',
   LK: 'Laundry Kotor',
-  SN: 'Proses Sitanala',
+  SN: 'Proses Vendor Laundry',
   LB: 'Laundry Bersih',
   PS: 'Pemusnahan',
 }
@@ -154,6 +142,7 @@ export default function DashboardPage() {
   const [clock, setClock] = useState(new Date())
   const navigate = useNavigate()
   const { user } = useAuth()
+  const appConfig = useAppConfig()
   const longestLoadedRef = useRef(false)
   const prevLongestLenRef = useRef(0)
   const prevRoomsLenRef = useRef(0)
@@ -253,7 +242,6 @@ export default function DashboardPage() {
     }
   }, [])
 
-  const total = Object.values(stats).reduce((a, b) => a + (Number(b) || 0), 0)
   const now = clock.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   const time = clock.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
@@ -277,10 +265,11 @@ export default function DashboardPage() {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Dashboard</h1>
+          <h1 className="text-2xl font-bold text-gray-800 tracking-tight">
+            {appConfig.content('title_dashboard', 'Dashboard')}
+          </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Selamat datang, <span className="font-medium text-gray-700">{user?.name || 'Petugas'}</span>. Berikut status
-            inventori linen saat ini.
+            Selamat datang, <span className="font-medium text-gray-700">{user?.name || 'Petugas'}</span>. {appConfig.content('subtitle_dashboard', 'Berikut status inventori linen saat ini.')}
           </p>
         </div>
         <div className="text-right">
@@ -306,7 +295,7 @@ export default function DashboardPage() {
               >
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-gray-500">{label[card.code] || card.label}</p>
+                    <p className="text-sm font-medium text-gray-500">{appConfig.statusLabel(card.code) || label[card.code] || card.label}</p>
                     <p className="text-3xl font-bold text-gray-800 mt-1 tabular-nums">{stats[card.code] ?? 0}</p>
                   </div>
                   <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: `${card.bg}18`, color: card.bg }}>
@@ -315,12 +304,7 @@ export default function DashboardPage() {
                 </div>
               </div>
             ))}
-            <div className="card p-5 bg-gradient-to-br from-[#0f172a] to-slate-800 text-white border-0 animate-fade-in-up" style={{ animationDelay: '350ms' }}>
-              <p className="text-sm font-medium text-slate-300">Total Item</p>
-              <p className="text-3xl font-bold mt-1 tabular-nums">{total}</p>
-              <p className="text-xs text-slate-400 mt-1">Semua status dikelompokkan</p>
             </div>
-          </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
             {/* Room usage / Rekap per Ruangan */}
@@ -557,7 +541,7 @@ export default function DashboardPage() {
                       <p className="text-sm font-semibold text-gray-800 truncate">
                         {g.name}
                         <span className={`ml-2 text-[11px] px-2 py-0.5 rounded-full font-medium ${g.warn ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
-                          {g.label}
+                          {appConfig.statusLabel(g.code) || g.label}
                         </span>
                       </p>
                       <p className="text-xs text-gray-400 truncate">{g.subtitle || '-'}</p>

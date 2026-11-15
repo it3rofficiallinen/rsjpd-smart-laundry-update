@@ -18,6 +18,7 @@ import RecordTable, { RecordColumn } from '../components/record/RecordTable'
 import { BarTrend, CHART_COLORS, DonutChart } from '../components/record/RecordCharts'
 import CompareView from '../components/record/CompareView'
 import KartuKendaliView from '../components/record/KartuKendaliView'
+import { useLaundryVendorName, useStatusLabel, useAppConfig } from '../store/appConfig'
 
 const TABS = [
   { key: 'barang', label: 'Barang' },
@@ -84,8 +85,21 @@ interface ItemTagModalState {
 }
 
 export default function RecordPage() {
+  const appConfig = useAppConfig()
   const [tab, setTab] = useState<TabKey>('barang')
   const [loading, setLoading] = useState(false)
+  const statusLabel = useStatusLabel()
+  const laundryVendor = useLaundryVendorName()
+  const lkLabel = statusLabel('LK', 'Laundry Kotor')
+  const lbLabel = statusLabel('LB', 'Laundry Bersih')
+  const psLabel = statusLabel('PS', 'Pemusnahan')
+  const tabs = TABS
+    .filter((t) => {
+      if (t.key === 'pemusnahan' && !appConfig.hasFeature('pemusnahan')) return false
+      if (t.key === 'compare' && !appConfig.hasFeature('kirim_kembali')) return false
+      return true
+    })
+    .map((t) => (t.key === 'pemusnahan' ? { ...t, label: psLabel } : t))
 
   const [items, setItems] = useState<any>(null)
   const [roomUsing, setRoomUsing] = useState<any>(null)
@@ -258,7 +272,7 @@ export default function RecordPage() {
   }
 
   const needsDateFilter = tab !== 'barang' && tab !== 'compare' && tab !== 'rekapanRuang'
-  const tabLabel = TABS.find((t) => t.key === tab)?.label
+  const tabLabel = tabs.find((t) => t.key === tab)?.label
 
   const tagColumns = (roomLabel: string): RecordColumn<any>[] => [
     { key: 'itemtagid_id', header: 'Tag ID', render: (r) => <span className="font-mono text-xs">{r.itemtagid_id || '-'}</span> },
@@ -501,8 +515,8 @@ export default function RecordPage() {
               </div>
             )}
           </Card>
-        )}
-      </div>
+          )}
+        </div>
     )
   }
 
@@ -587,9 +601,9 @@ export default function RecordPage() {
     if (!laundry) return loading ? <Spinner /> : <EmptyState title="Tidak ada data" />
     const chart = laundry.chart ?? {}
     const series = [
-      { key: 'in', name: 'Masuk Kotor', color: '#6f42c1' },
-      { key: 'sitanala', name: 'Kirim Sitanala', color: '#ffc107' },
-      { key: 'bersih', name: 'Masuk Bersih', color: '#198754' },
+      { key: 'in', name: `Masuk ${lkLabel}`, color: '#6f42c1' },
+      { key: 'Vendor', name: `Kirim ${laundryVendor}`, color: '#ffc107' },
+      { key: 'bersih', name: `Masuk ${lbLabel}`, color: '#198754' },
     ]
     const monthKeys = new Set<string>()
     series.forEach((s) => (chart[s.key] ?? []).forEach((r: any) => monthKeys.add(String(r.month))))
@@ -656,21 +670,21 @@ export default function RecordPage() {
           )}
         </Card>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <Card title="Masuk Laundry Kotor">
+          <Card title={`Masuk ${lkLabel}`}>
             {laundry.in?.length ? (
               <RecordTable rows={laundry.in} numbering searchPlaceholder="Cari tag / barang..." columns={tagColumns('Ruang Asal')} />
             ) : (
               <EmptyState title="Belum ada data" />
             )}
           </Card>
-          <Card title="Kirim ke Sitanala">
-            {laundry.sitanala?.length ? (
-              <RecordTable rows={laundry.sitanala} numbering searchPlaceholder="Cari tag / barang..." columns={tagColumns('Asal')} />
+          <Card title={`Kirim ke ${laundryVendor}`}>
+            {laundry.Vendor?.length ? (
+              <RecordTable rows={laundry.Vendor} numbering searchPlaceholder="Cari tag / barang..." columns={tagColumns('Asal')} />
             ) : (
               <EmptyState title="Belum ada data" />
             )}
           </Card>
-          <Card title="Masuk Laundry Bersih">
+          <Card title={`Masuk ${lbLabel}`}>
             {laundry.bersih?.length ? (
               <RecordTable rows={laundry.bersih} numbering searchPlaceholder="Cari tag / barang..." columns={tagColumns('Asal')} />
             ) : (
@@ -678,6 +692,25 @@ export default function RecordPage() {
             )}
           </Card>
         </div>
+        <Card title="Rekapan Cuci Ulang">
+          {laundry.rewash?.length ? (
+            <RecordTable
+              rows={laundry.rewash}
+              numbering
+              searchPlaceholder="Cari petugas / ruangan / alasan..."
+              columns={[
+                { key: 'officer', header: 'Nama Petugas' },
+                { key: 'count', header: 'Jumlah Item', align: 'center', render: (r) => <span className="tabular-nums">{r.count ?? 0}</span> },
+                { key: 'reason', header: 'Alasan' },
+                { key: 'room', header: 'Ruangan Asal' },
+                { key: 'laundry_at', header: 'Tanggal', render: (r) => dateDMY(r.laundry_at) },
+                { key: 'laundry_at', header: 'Jam', render: (r) => jam(r) },
+              ]}
+            />
+          ) : (
+            <EmptyState title="Belum ada rekapan cuci ulang" />
+          )}
+        </Card>
       </div>
     )
   }
@@ -693,7 +726,7 @@ export default function RecordPage() {
     return (
       <div className="space-y-5">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <Card title="Ringkasan Pemusnahan">
+          <Card title={`Ringkasan ${psLabel}`}>
             <DonutChart
               segments={[
                 { label: 'Rekapan', value: chart.values?.[0] ?? 0, color: '#dc3545' },
@@ -715,7 +748,7 @@ export default function RecordPage() {
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <Card
-            title="Rekapan Pemusnahan"
+            title={`Rekapan ${psLabel}`}
             actions={<ExportBtn busy={isExporting === 'pemusnahan'} label="Excel (2 Sheet)" onClick={() => void doExport('pemusnahan', { from: filterFrom, to: filterTo })} />}
           >
             {pemusnahan?.rekapan?.length ? (
@@ -751,19 +784,25 @@ export default function RecordPage() {
     <div className="space-y-5 animate-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Record / Laporan</h1>
-          <p className="text-sm text-gray-500 mt-1">Rekaman barang, ruangan, penyimpanan, pencucian, pemusnahan, dan perbandingan kirim vs kembali.</p>
+          <h1 className="text-2xl font-bold text-gray-800 tracking-tight">
+            {appConfig.content('title_record', 'Record / Laporan')}
+          </h1>
+          <p className="text-sm text-gray-500 mt-1">
+            {appConfig.content('subtitle_record', 'Rekaman barang, ruangan, penyimpanan, pencucian, pemusnahan, dan perbandingan kirim vs kembali.')}
+          </p>
         </div>
-        <button onClick={() => window.print()} className="btn-primary print:hidden">
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zM7 9V5a2 2 0 012-2h6a2 2 0 012 2v4"
-            />
-          </svg>
-          Cetak PDF
-        </button>
+        {appConfig.hasFeature('print') && (
+          <button onClick={() => window.print()} className="btn-primary print:hidden">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zM7 9V5a2 2 0 012-2h6a2 2 0 012 2v4"
+              />
+            </svg>
+            Cetak PDF
+          </button>
+        )}
       </div>
 
       <div id="print-area">
@@ -774,7 +813,7 @@ export default function RecordPage() {
 
         <div className="print:hidden space-y-4">
           <div className="flex flex-wrap items-center gap-2 border-b border-gray-200">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <button
                 key={t.key}
                 onClick={() => switchTab(t.key)}

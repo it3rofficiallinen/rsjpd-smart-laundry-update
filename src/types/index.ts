@@ -160,7 +160,7 @@ export interface ReaderInfo {
 
 export enum LaundryMode {
   Kotor = 'kotor',
-  Sitanala = 'sitanala',
+  Vendor = 'Vendor',
   Bersih = 'bersih',
   Ruangan = 'ruangan',
   Lemari = 'lemari',

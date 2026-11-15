@@ -4,8 +4,12 @@ import { Modal } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { registerTags, searchItems, getNextNumber, getRooms } from '../services/rfidData'
 import { ItemInfo } from '../types'
+import { useStatusLabel, useAppConfig } from '../store/appConfig'
 
 export default function RegisterTagsPage() {
+  const appConfig = useAppConfig()
+  const statusLabel = useStatusLabel()
+  const gdLabel = statusLabel('GD', 'Gudang Baru')
   const [tags, setTags] = useState<TagRow[]>([])
   const [item, setItem] = useState<ItemInfo | null>(null)
   const [itemQuery, setItemQuery] = useState('')
@@ -70,9 +74,11 @@ export default function RegisterTagsPage() {
   return (
     <div className="space-y-5 animate-fade-in">
       <div>
-        <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Daftarkan Tag</h1>
+        <h1 className="text-2xl font-bold text-gray-800 tracking-tight">
+          {appConfig.content('title_register_tags', 'Daftarkan Tag')}
+        </h1>
         <p className="text-sm text-gray-500 mt-1">
-          Scan tag baru (belum terdaftar), pilih jenis barang, lalu daftarkan ke sistem.
+          {appConfig.content('subtitle_register_tags', 'Scan tag baru (belum terdaftar), pilih jenis barang, lalu daftarkan ke sistem.')}
         </p>
       </div>
 
@@ -147,7 +153,7 @@ export default function RegisterTagsPage() {
               <li>Scan tag yang belum memiliki data barang (epc berwarna merah).</li>
               <li>Pilih jenis barang yang sesuai.</li>
               <li>Nomor otomatis terisi bila dikosongkan.</li>
-              <li>Tag terdaftar akan berstatus <span className="text-gray-700 font-medium">Gudang Baru (GD)</span>.</li>
+              <li>Tag terdaftar akan berstatus <span className="text-gray-700 font-medium">{gdLabel} (GD)</span>.</li>
             </ul>
           </div>
         </div>

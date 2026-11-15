@@ -77,14 +77,14 @@ const NODE_ICON: Record<string, string> = {
   room: '▣',
   lemari: '▤',
   laundry_kotor: '◑',
-  sitanala: '↻',
+  Vendor: '↻',
   laundry_bersih: '◎',
 }
 
 function nodeColor(type: string): string {
   if (type === 'lemari') return COLORS.primary
   if (type === 'laundry_kotor' || type === 'laundry_bersih') return COLORS.info
-  if (type === 'sitanala') return COLORS.warning
+  if (type === 'Vendor') return COLORS.warning
   return COLORS.success
 }
 
@@ -313,7 +313,7 @@ function NodeCard({
   onPrintRoom: (roomId: number) => void
 }) {
   const color = nodeColor(n.node_type)
-  const typeLabel = ['lemari', 'laundry_kotor', 'sitanala', 'laundry_bersih'].includes(n.node_type)
+  const typeLabel = ['lemari', 'laundry_kotor', 'Vendor', 'laundry_bersih'].includes(n.node_type)
     ? n.node_type.replace('_', ' ').toUpperCase()
     : 'DG'
 

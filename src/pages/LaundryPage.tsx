@@ -4,58 +4,69 @@ import ScannerPanel, { TagRow } from '../components/scanner/ScannerPanel'
 import { toast } from '../components/ui/toast'
 import {
   doLaundryIn,
-  doLaundryInSitanala,
-  doSitanalaComplete,
+  doLaundryInVendor,
+  doVendorComplete,
   doStorageIn,
   doStorageOut,
   getRooms,
 } from '../services/rfidData'
 import { useAuth } from '../store/auth'
+import { useLaundryVendorName, useStatusLabel } from '../store/appConfig'
+import { isExcludedRoom } from '../config/config'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 import { usePrintPrompt } from '../store/printPrompt'
 import { printItemsFromRows, printDateLabel, printMeta, metaEntry } from '../services/printData'
 
-const MODES: Record<string, { label: string; desc: string; color: string }> = {
-  kotor: {
-    label: 'Masuk Laundry Kotor',
-    desc: 'Scan item yang akan dikirim ke Laundry Kotor',
-    color: '#d35400',
-  },
-  sitanala: {
-    label: 'Masuk Laundry Sitanala',
-    desc: 'Scan item Laundry Kotor untuk dikirim ke Proses Sitanala',
-    color: '#c0392b',
-  },
-  bersih: {
-    label: 'Masuk Laundry Bersih',
-    desc: 'Scan item yang selesai Sitanala untuk masuk Laundry Bersih',
-    color: '#8e44ad',
-  },
-  ruangan: {
-    label: 'Kirim Ruangan',
-    desc: 'Scan item untuk didistribusikan ke ruangan tujuan',
-    color: '#2980b9',
-  },
-  lemari: {
-    label: 'Simpan Lemari',
-    desc: 'Scan item yang akan disimpan ke Lemari Penyimpanan',
-    color: '#27ae60',
-  },
+const MODE_COLORS: Record<string, string> = {
+  kotor: '#d35400',
+  Vendor: '#c0392b',
+  bersih: '#8e44ad',
+  ruangan: '#2980b9',
+  lemari: '#27ae60',
 }
 
-const EXCLUDED_ROOM_KEYWORDS = [
-  'gudang pusat',
-  'pemusnahan',
-  'lemari penyimpanan',
-  'laundry bersih',
-  'laundry kotor',
-  'pencucian',
-  'sitanala',
-]
+interface ModeMeta {
+  label: string
+  desc: string
+  color: string
+}
 
-function isExcludedRoom(name: string): boolean {
-  const n = (name || '').toLowerCase()
-  return EXCLUDED_ROOM_KEYWORDS.some((k) => n === k || n.includes(k))
+/**
+ * Label mode dibuat dari master data supaya nama status & vendor bisa diubah
+ * admin tanpa membangun ulang aplikasi.
+ */
+function buildModes(statusLabel: (code: string, fallback?: string) => string, vendor: string) {
+  const lk = statusLabel('LK', 'Laundry Kotor')
+  const sn = statusLabel('SN', 'Proses')
+  const lb = statusLabel('LB', 'Laundry Bersih')
+
+  return {
+    kotor: {
+      label: `Masuk ${lk}`,
+      desc: `Scan item yang akan dikirim ke ${lk}`,
+      color: MODE_COLORS.kotor,
+    },
+    Vendor: {
+      label: `Kirim ke ${vendor}`,
+      desc: `Scan item ${lk} untuk dikirim ke ${vendor} (${sn})`,
+      color: MODE_COLORS.Vendor,
+    },
+    bersih: {
+      label: `Masuk ${lb}`,
+      desc: `Scan item yang selesai ${sn} untuk masuk ${lb}`,
+      color: MODE_COLORS.bersih,
+    },
+    ruangan: {
+      label: 'Kirim Ruangan',
+      desc: 'Scan item untuk didistribusikan ke ruangan tujuan',
+      color: MODE_COLORS.ruangan,
+    },
+    lemari: {
+      label: 'Simpan Lemari',
+      desc: 'Scan item yang akan disimpan ke Lemari Penyimpanan',
+      color: MODE_COLORS.lemari,
+    },
+  } as Record<string, ModeMeta>
 }
 
 function todayISO(date?: Date): string {
@@ -83,9 +94,15 @@ export default function LaundryPage() {
   const [refreshKey, setRefreshKey] = useState(0)
   const { user } = useAuth()
   const requestPrint = usePrintPrompt((s) => s.request)
+  const statusLabel = useStatusLabel()
+  const laundryVendor = useLaundryVendorName()
+  const modes = buildModes(statusLabel, laundryVendor)
+  const lkLabel = statusLabel('LK', 'Laundry Kotor')
+  const snLabel = statusLabel('SN', 'Proses')
+  const lbLabel = statusLabel('LB', 'Laundry Bersih')
 
-  const meta = MODES[mode || 'kotor'] || MODES.kotor
-  const needsForm = mode === 'kotor' || mode === 'ruangan' || mode === 'sitanala' || mode === 'bersih' || mode === 'lemari'
+  const meta = modes[mode || 'kotor'] || modes.kotor
+  const needsForm = mode === 'kotor' || mode === 'ruangan' || mode === 'Vendor' || mode === 'bersih' || mode === 'lemari'
 
   // Reset form + muat ruangan tujuan utk mode ruangan
   useEffect(() => {
@@ -128,7 +145,7 @@ export default function LaundryPage() {
       ? (Number(weight) || 0) > 0 && officer != null
       : mode === 'ruangan'
         ? roomId !== '' && officer != null
-        : mode === 'sitanala' || mode === 'bersih' || mode === 'lemari'
+        : mode === 'Vendor' || mode === 'bersih' || mode === 'lemari'
           ? officer != null
           : true
 
@@ -173,8 +190,8 @@ export default function LaundryPage() {
           officer: officer?.name || '',
           date: date || undefined,
         })
-      } else if (mode === 'sitanala') {
-        res = await doLaundryInSitanala(selected, {
+      } else if (mode === 'Vendor') {
+        res = await doLaundryInVendor(selected, {
           weight: Number(weight) || 0,
           danger,
           officer: officer?.name || '',
@@ -182,20 +199,20 @@ export default function LaundryPage() {
           date: date || undefined,
         })
       } else if (mode === 'bersih') {
-        res = await doSitanalaComplete(selected, officer?.name || '')
+        res = await doVendorComplete(selected, officer?.name || '')
       } else if (mode === 'lemari') {
         res = await doStorageIn(selected, officer?.name || '')
       }
       if (res?.ok) {
         toast.success(res.data?.message || 'Berhasil')
         const titleMap: Record<string, { title: string; note: string }> = {
-          kotor: { title: 'Masuk Laundry Kotor', note: 'Dikirim ke Laundry Kotor' },
+          kotor: { title: `Masuk ${lkLabel}`, note: `Dikirim ke ${lkLabel}` },
           ruangan: {
             title: 'Kirim Ruangan',
             note: `Ruangan tujuan: ${destinationRooms.find((r) => r.id_room === Number(roomId))?.room || '-'}`,
           },
-          sitanala: { title: 'Masuk Laundry Sitanala', note: 'Dari Laundry Kotor' },
-          bersih: { title: 'Masuk Laundry Bersih', note: 'Selesai Proses Sitanala' },
+          Vendor: { title: `Kirim ke ${laundryVendor}`, note: `Dari ${lkLabel}` },
+          bersih: { title: `Masuk ${lbLabel}`, note: `Selesai ${snLabel}` },
           lemari: { title: 'Simpan Lemari', note: 'Disimpan ke Lemari Penyimpanan' },
         }
         const info = titleMap[mode || 'kotor'] || { title: meta.label, note: '' }
@@ -213,13 +230,13 @@ export default function LaundryPage() {
     }
   }
 
-  const executeInSitanala = async () => {
+  const executeInVendor = async () => {
     const selected = validTags.map((t) => t.epc)
     if (selected.length === 0) return toast.warning('Tidak ada tag yang valid')
     if (!formValid) return toast.warning('Lengkapi form terlebih dahulu')
     setBusy(true)
     try {
-      const res = await doLaundryInSitanala(selected, {
+      const res = await doLaundryInVendor(selected, {
         weight: Number(weight) || 0,
         danger,
         officer: officer?.name || '',
@@ -228,7 +245,7 @@ export default function LaundryPage() {
       })
       if (res?.ok) {
         toast.success(res.data?.message || 'Berhasil')
-        showPrintPrompt('Kirim ke Sitanala', 'Dari Laundry Kotor')
+        showPrintPrompt(`Kirim ke ${laundryVendor}`, `Dari ${lkLabel}`)
         setWeight('0')
         setReason('')
         setRoomId('')
@@ -361,7 +378,7 @@ export default function LaundryPage() {
               </div>
             </>
           )}
-          {((mode as string) === 'sitanala' || (mode as string) === 'bersih' || (mode as string) === 'lemari') && (
+          {((mode as string) === 'Vendor' || (mode as string) === 'bersih' || (mode as string) === 'lemari') && (
             <div>
               <label className="label">Petugas *</label>
               <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={mode} />
@@ -399,7 +416,7 @@ export default function LaundryPage() {
           </button>
           {mode === 'kotor' && (
             <button
-              onClick={executeInSitanala}
+              onClick={executeInVendor}
               disabled={!formValid || validCount === 0 || busy}
               className="btn w-full !py-2.5 text-white font-semibold uppercase tracking-wide"
               style={{
@@ -409,7 +426,7 @@ export default function LaundryPage() {
             >
               {busy
                 ? 'Memproses...'
-                : `Kirim Laundry Kotor lalu Sitanala${validCount > 0 ? ` (${validCount})` : ''}`}
+                : `Kirim ${lkLabel} lalu ${laundryVendor}${validCount > 0 ? ` (${validCount})` : ''}`}
             </button>
           )}
           {validCount === 0 && <p className="text-xs text-gray-400">Pilih minimal satu tag terlebih dahulu.</p>}

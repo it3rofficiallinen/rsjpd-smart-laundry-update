@@ -5,6 +5,7 @@ import MainLayout from './components/layout/MainLayout'
 import DashboardPage from './pages/DashboardPage'
 import RFIDActionPage from './pages/RFIDActionPage'
 import LaundryPage from './pages/LaundryPage'
+import RewashPage from './pages/RewashPage'
 import RegisterTagsPage from './pages/RegisterTagsPage'
 import ReaderSettingsPage from './pages/ReaderSettingsPage'
 import StatusDetailPage from './pages/StatusDetailPage'
@@ -17,6 +18,7 @@ import ActivityPage from './pages/ActivityPage'
 import ProfilePage from './pages/ProfilePage'
 import PrintPrompt from './components/print/PrintPrompt'
 import { useAuth } from './store/auth'
+import { useAppConfig } from './store/appConfig'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAuth()
@@ -25,6 +27,18 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const user = useAuth((s) => s.user)
+  const loadConfig = useAppConfig((s) => s.load)
+  useEffect(() => {
+    if (!user) return
+    void loadConfig()
+    const onFocus = () => {
+      void loadConfig(true)
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [user, loadConfig])
+
   return (
     <>
       <Routes>
@@ -40,6 +54,7 @@ export default function App() {
           <Route index element={<DashboardPage />} />
           <Route path="rfid-action" element={<RFIDActionPage />} />
           <Route path="laundry/:mode" element={<LaundryPage />} />
+          <Route path="rewash" element={<RewashPage />} />
           <Route path="register-tags" element={<RegisterTagsPage />} />
           <Route path="reader-settings" element={<ReaderSettingsPage />} />
           <Route path="status/:statusCode" element={<StatusDetailPage />} />

@@ -3,6 +3,7 @@ import { Modal } from '../ui/badges'
 import { toast } from '../ui/toast'
 import { registerTags, searchItems, getNextNumber, getRooms } from '../../services/rfidData'
 import { ItemInfo } from '../../types'
+import { useStatusLabel } from '../../store/appConfig'
 
 interface RegisterTagsModalProps {
   open: boolean
@@ -12,6 +13,8 @@ interface RegisterTagsModalProps {
 }
 
 export default function RegisterTagsModal({ open, tagIds, onClose, onRegistered }: RegisterTagsModalProps) {
+  const statusLabel = useStatusLabel()
+  const gdLabel = statusLabel('GD', 'Gudang Baru')
   const [item, setItem] = useState<ItemInfo | null>(null)
   const [itemQuery, setItemQuery] = useState('')
   const [itemResults, setItemResults] = useState<ItemInfo[]>([])
@@ -136,7 +139,7 @@ export default function RegisterTagsModal({ open, tagIds, onClose, onRegistered 
           </div>
 
           <div className="rounded-xl bg-amber-50 border border-amber-100 px-4 py-3">
-            <p className="text-xs text-amber-700">Tag akan berstatus <span className="font-semibold">Gudang Baru (GD)</span>.</p>
+            <p className="text-xs text-amber-700">Tag akan berstatus <span className="font-semibold">{gdLabel} (GD)</span>.</p>
           </div>
         </div>
 

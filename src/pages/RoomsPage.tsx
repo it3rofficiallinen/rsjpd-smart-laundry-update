@@ -4,23 +4,11 @@ import { getRoomRecapAll } from '../services/rfidData'
 import { Spinner, EmptyState } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { formatDate } from '../services/auth'
-
-const EXCLUDED_ROOM_KEYWORDS = [
-  'gudang pusat',
-  'pemusnahan',
-  'lemari penyimpanan',
-  'laundry bersih',
-  'laundry kotor',
-  'pencucian',
-  'sitanala',
-]
-
-function isExcludedRoom(name: string): boolean {
-  const n = (name || '').toLowerCase()
-  return EXCLUDED_ROOM_KEYWORDS.some((k) => n === k || n.includes(k))
-}
+import { isExcludedRoom } from '../config/config'
+import { useAppConfig } from '../store/appConfig'
 
 export default function RoomsPage() {
+  const appConfig = useAppConfig()
   const [loading, setLoading] = useState(true)
   const [rooms, setRooms] = useState<any[]>([])
   const [query, setQuery] = useState('')
@@ -68,8 +56,12 @@ export default function RoomsPage() {
         </button>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Semua Ruangan</h1>
-            <p className="text-sm text-gray-500 mt-1">Klik ruangan untuk melihat detail & rekapan penggunaan</p>
+            <h1 className="text-2xl font-bold text-gray-800 tracking-tight">
+              {appConfig.content('title_rooms', 'Semua Ruangan')}
+            </h1>
+            <p className="text-sm text-gray-500 mt-1">
+              {appConfig.content('subtitle_rooms', 'Klik ruangan untuk melihat detail & rekapan penggunaan')}
+            </p>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-xs px-3 py-1.5 rounded-full bg-red-50 text-red-600 font-medium">

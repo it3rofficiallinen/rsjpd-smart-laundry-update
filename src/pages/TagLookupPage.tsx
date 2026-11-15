@@ -6,6 +6,7 @@ import { getStatusMeta } from '../config/config'
 import { toast } from '../components/ui/toast'
 import { usePrintPrompt } from '../store/printPrompt'
 import { printItemsFromRows, printDateLabel, printMeta, metaEntry } from '../services/printData'
+import { useAppConfig } from '../store/appConfig'
 
 export default function TagLookupPage() {
   const [tags, setTags] = useState<TagRow[]>([])
@@ -13,6 +14,7 @@ export default function TagLookupPage() {
   const [details, setDetails] = useState<Map<string, any>>(new Map())
   const [looking, setLooking] = useState(false)
   const requestPrint = usePrintPrompt((s) => s.request)
+  const appConfig = useAppConfig()
 
   const look = async (epcs: string[]) => {
     if (epcs.length === 0) return
@@ -63,8 +65,12 @@ export default function TagLookupPage() {
   return (
     <div className="space-y-5 animate-fade-in">
       <div>
-        <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Cari Tag</h1>
-        <p className="text-sm text-gray-500 mt-1">Scan tag untuk melihat detail item, status, dan lokasi terkini.</p>
+        <h1 className="text-2xl font-bold text-gray-800 tracking-tight">
+          {appConfig.content('title_tag_lookup', 'Cari Tag')}
+        </h1>
+        <p className="text-sm text-gray-500 mt-1">
+          {appConfig.content('subtitle_tag_lookup', 'Scan tag untuk melihat detail item, status, dan lokasi terkini.')}
+        </p>
       </div>
 
       <ScannerPanel onTagsChange={handleTagChange} />

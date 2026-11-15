@@ -8,12 +8,15 @@ import {
   doStorageOut,
   doLaundryIn,
   doLaundryOut,
-  doSitanalaComplete,
+  doRewash,
+  doVendorComplete,
   doPemusnahan,
   getRooms,
   sendTagsToWeb,
 } from '../services/rfidData'
 import { useAuth } from '../store/auth'
+import { useLaundryVendorName, useStatusLabel, useAppConfig } from '../store/appConfig'
+import { isExcludedRoom } from '../config/config'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 import { usePrintPrompt } from '../store/printPrompt'
 import { printItemsFromRows, printDateLabel, printMeta, metaEntry } from '../services/printData'
@@ -40,7 +43,15 @@ export default function RFIDActionPage() {
   const [reason, setReason] = useState('')
 
   const { user } = useAuth()
+  const appConfig = useAppConfig()
+  const isRewashMode = new URLSearchParams(window.location.search).get('mode') === 'rewash'
   const requestPrint = usePrintPrompt((s) => s.request)
+  const statusLabel = useStatusLabel()
+  const laundryVendor = useLaundryVendorName()
+  const lkLabel = statusLabel('LK', 'Laundry Kotor')
+  const snLabel = statusLabel('SN', 'Proses')
+  const psLabel = statusLabel('PS', 'Pemusnahan')
+  const cuLabel = statusLabel('CU', 'Cuci Ulang')
 
   const openModal = async (type: string, title: string, color: string) => {
     setActionModal({ type, title, color })
@@ -83,10 +94,24 @@ export default function RFIDActionPage() {
           })
           break
         case 'laundry-out':
-          res = await doLaundryOut(selected)
+          res = await doLaundryOut(selected, {
+            officer: officer?.name || '',
+            weight: Number(weight) || 0,
+            danger,
+            reason: reason || undefined,
+            date: date || undefined,
+          })
           break
-        case 'sitanala':
-          res = await doSitanalaComplete(selected, officer?.name || '')
+        case 'rewash':
+          if (!reason) return toast.warning('Alasan cuci ulang wajib diisi')
+          res = await doRewash(selected, {
+            officer: officer?.name || '',
+            reason,
+            date: date || undefined,
+          })
+          break
+        case 'Vendor':
+          res = await doVendorComplete(selected, officer?.name || '')
           break
         case 'pemusnahan':
           res = await doPemusnahan(selected, {
@@ -107,8 +132,8 @@ export default function RFIDActionPage() {
             metaEntry('Tanggal', printDateLabel(date)),
             officer ? metaEntry('Petugas', officer.name) : null,
             roomName ? metaEntry('Ruangan Tujuan', roomName) : null,
-            actionModal.type === 'laundry-in' ? metaEntry('Berat', `${Number(weight) || 0} kg`) : null,
-            actionModal.type === 'laundry-in' ? metaEntry('Jenis', danger) : null,
+            actionModal.type === 'laundry-in' || actionModal.type === 'laundry-out' ? metaEntry('Berat', `${Number(weight) || 0} kg`) : null,
+            actionModal.type === 'laundry-in' || actionModal.type === 'laundry-out' ? metaEntry('Jenis', danger) : null,
             reason ? metaEntry('Keterangan', reason) : null,
           ]),
           items: printItemsFromRows(rowsToPrint),
@@ -160,8 +185,9 @@ export default function RFIDActionPage() {
       simpanLemari: count > 0 && !anyApplied && (all('GD') || all('LB')),
       kirimRuangan: count > 0 && !anyApplied && (all('GD') || all('TS') || all('LB')),
       laundryKotor: count > 0 && !anyApplied && (all('GD') || all('TS') || all('DG') || all('LB')),
-      kirimSitanala: count > 0 && !anyApplied && all('LK'),
-      selesaiSitanala: count > 0 && !anyApplied && all('SN'),
+      kirimVendor: count > 0 && !anyApplied && all('LK'),
+      selesaiVendor: count > 0 && !anyApplied && all('SN'),
+      rewash: count > 0 && !anyApplied && all('LB'),
       pemusnahan: count > 0 && !hasUnregisteredSelected,
     }
     const isMixed = statuses.length > 1
@@ -223,20 +249,22 @@ export default function RFIDActionPage() {
         )}
         {isMixed && (
           <span className="text-xs text-gray-500 font-medium rounded-lg bg-gray-100 px-2.5 py-1">
-            Status campuran — hanya Pemusnahan tersedia
+            Status campuran — hanya {psLabel} tersedia
           </span>
         )}
-        <button
-          onClick={() => {
-            setRegisterTagIds(selectedUnreg === 0 ? [] : selectedRows.filter((r) => r.registered === false).map((r) => r.epc))
-            setRegisterOpen(true)
-          }}
-          disabled={!canDaftar || busy}
-          className="btn !py-2 !px-4 text-xs text-white"
-          style={{ backgroundColor: '#8e44ad', opacity: canDaftar && !busy ? 1 : 0.5 }}
-        >
-          {canDaftar ? `Daftarkan Tag (${selectedUnreg})` : 'Daftarkan Tag'}
-        </button>
+        {appConfig.hasFeature('register_tags') && (
+          <button
+            onClick={() => {
+              setRegisterTagIds(selectedUnreg === 0 ? [] : selectedRows.filter((r) => r.registered === false).map((r) => r.epc))
+              setRegisterOpen(true)
+            }}
+            disabled={!canDaftar || busy}
+            className="btn !py-2 !px-4 text-xs text-white"
+            style={{ backgroundColor: '#8e44ad', opacity: canDaftar && !busy ? 1 : 0.5 }}
+          >
+            {canDaftar ? `Daftarkan Tag (${selectedUnreg})` : 'Daftarkan Tag'}
+          </button>
+        )}
         <button
           onClick={sendWeb}
           disabled={!canKirimWeb || busy}
@@ -251,17 +279,20 @@ export default function RFIDActionPage() {
         {renderBtn('kirimRuangan', 'Kirim Ruangan', '#2980b9', show.kirimRuangan, () =>
           openModal('storage-out', 'Kirim Ke Ruangan', '#2980b9')
         )}
-        {renderBtn('laundryKotor', 'Laundry Kotor', '#d35400', show.laundryKotor, () =>
-          openModal('laundry-in', 'Laundry Masuk (Kotor)', '#d35400')
+        {renderBtn('laundryKotor', lkLabel, '#d35400', show.laundryKotor, () =>
+          openModal('laundry-in', `Masuk ${lkLabel}`, '#d35400')
         )}
-        {renderBtn('kirimSitanala', 'Kirim Sitanala', '#c0392b', show.kirimSitanala, () =>
-          openModal('laundry-out', 'Kirim ke Sitanala', '#c0392b')
+        {appConfig.hasFeature('vendor_laundry') && renderBtn('kirimVendor', `Kirim ${laundryVendor}`, '#c0392b', show.kirimVendor, () =>
+          openModal('laundry-out', `Kirim ke ${laundryVendor}`, '#c0392b')
         )}
-        {renderBtn('selesaiSitanala', 'Selesai Sitanala', '#8e44ad', show.selesaiSitanala, () =>
-          openModal('sitanala', 'Selesai Sitanala', '#8e44ad')
+        {appConfig.hasFeature('vendor_laundry') && renderBtn('selesaiVendor', `Selesai ${laundryVendor}`, '#8e44ad', show.selesaiVendor, () =>
+          openModal('Vendor', `Terima dari ${laundryVendor}`, '#8e44ad')
         )}
-        {renderBtn('pemusnahan', 'Pemusnahan', '#7f8c8d', show.pemusnahan, () =>
-          openModal('pemusnahan', 'Pemusnahan (Hancurkan Barang)', '#7f8c8d')
+        {appConfig.hasFeature('rewash') && renderBtn('rewash', cuLabel, '#0d6efd', show.rewash, () =>
+          openModal('rewash', cuLabel, '#0d6efd')
+        )}
+        {appConfig.hasFeature('pemusnahan') && renderBtn('pemusnahan', psLabel, '#7f8c8d', show.pemusnahan, () =>
+          openModal('pemusnahan', `${psLabel} (Hancurkan Barang)`, '#7f8c8d')
         )}
       </div>
     )
@@ -270,9 +301,11 @@ export default function RFIDActionPage() {
   return (
     <div className="space-y-5 animate-fade-in">
       <div>
-        <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Aksi RFID</h1>
+        <h1 className="text-2xl font-bold text-gray-800 tracking-tight">
+          {appConfig.content(isRewashMode ? 'title_rewash' : 'title_rfid', isRewashMode ? 'Cuci Ulang' : 'Aksi RFID')}
+        </h1>
         <p className="text-sm text-gray-500 mt-1">
-          Scan tag untuk menjalankan aksi: penyimpanan, distribusi ruangan, laundry, sitanala, atau pemusnahan.
+          {appConfig.content(isRewashMode ? 'subtitle_rewash' : 'subtitle_rfid', isRewashMode ? 'Scan tag Laundry Bersih untuk dicuci ulang.' : `Scan tag untuk menjalankan aksi: penyimpanan, distribusi ruangan, ${lkLabel}, ${laundryVendor}, atau ${psLabel.toLowerCase()}.`)}
         </p>
       </div>
 
@@ -396,11 +429,42 @@ export default function RFIDActionPage() {
             )}
 
             {(actionModal.type === 'laundry-out') && (
-              <p className="text-sm text-emerald-600 bg-emerald-50 rounded-lg px-3 py-2">
-                Aksi ini tidak memerlukan data tambahan.
-              </p>
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Berat (kg)">
+                    <input type="number" min="0" step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)} className="input" placeholder="0" />
+                  </Field>
+                  <Field label="Jenis">
+                    <select value={danger} onChange={(e) => setDanger(e.target.value)} className="input">
+                      <option value="Infeksius">Infeksius</option>
+                      <option value="Not Infeksius">Not Infeksius</option>
+                      <option value="Infeksius & Not Infeksius">Infeksius & Not Infeksius</option>
+                    </select>
+                  </Field>
+                </div>
+                <Field label="Petugas">
+                  <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
+                </Field>
+                <Field label="Tanggal">
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" disabled />
+                </Field>
+              </>
             )}
-            {(actionModal.type === 'storage-in' || actionModal.type === 'sitanala') && (
+
+            {actionModal.type === 'rewash' && (
+              <>
+                <Field label="Petugas">
+                  <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
+                </Field>
+                <Field label="Alasan Cuci Ulang">
+                  <input value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="Contoh: noda masih tersisa" />
+                </Field>
+                <Field label="Tanggal">
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" disabled />
+                </Field>
+              </>
+            )}
+            {(actionModal.type === 'storage-in' || actionModal.type === 'Vendor') && (
               <Field label="Petugas">
                 <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
               </Field>
@@ -429,23 +493,8 @@ export default function RFIDActionPage() {
   )
 }
 
-const EXCLUDED_ROOM_KEYWORDS = [
-  'gudang pusat',
-  'pemusnahan',
-  'lemari penyimpanan',
-  'laundry bersih',
-  'laundry kotor',
-  'pencucian',
-  'sitanala',
-]
-
-function isExcludedRoom(name: string): boolean {
-  const n = (name || '').toLowerCase()
-  return EXCLUDED_ROOM_KEYWORDS.some((k) => n === k || n.includes(k))
-}
-
 function needOfficer(type: string): boolean {
-  return type === 'storage-out' || type === 'storage-in' || type === 'laundry-in' || type === 'sitanala' || type === 'pemusnahan'
+  return type === 'storage-out' || type === 'storage-in' || type === 'laundry-in' || type === 'laundry-out' || type === 'Vendor' || type === 'pemusnahan' || type === 'rewash'
 }
 
 function todayISO(date?: Date): string {

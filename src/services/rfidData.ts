@@ -200,7 +200,7 @@ export async function doLaundryIn(tagIds: string[], payload: {
   return res
 }
 
-export async function doLaundryInSitanala(tagIds: string[], payload: {
+export async function doLaundryInVendor(tagIds: string[], payload: {
   weight: number
   danger: string
   officer: string
@@ -208,21 +208,38 @@ export async function doLaundryInSitanala(tagIds: string[], payload: {
   date?: string
   room_id?: number
 }): Promise<ApiResult<any>> {
-  const url = `${ApiService.getBaseUrl()}/rfid/laundry-in-sitanala`
+  const url = `${ApiService.getBaseUrl()}/rfid/laundry-in-Vendor`
   const res = await apiPost(url, { tag_ids: tagIds.join(','), ...payload })
   clearApiCache()
   return res
 }
 
-export async function doLaundryOut(tagIds: string[]): Promise<ApiResult<any>> {
+export async function doLaundryOut(tagIds: string[], payload: {
+  officer: string
+  weight?: number
+  danger?: string
+  reason?: string
+  date?: string
+}): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/laundry-out`
-  const res = await apiPost(url, { tag_ids: tagIds.join(',') })
+  const res = await apiPost(url, { tag_ids: tagIds.join(','), ...payload })
   clearApiCache()
   return res
 }
 
-export async function doSitanalaComplete(tagIds: string[], officer: string): Promise<ApiResult<any>> {
-  const url = `${ApiService.getBaseUrl()}/rfid/sitanala-complete`
+export async function doRewash(tagIds: string[], payload: {
+  officer: string
+  reason: string
+  date?: string
+}): Promise<ApiResult<any>> {
+  const url = `${ApiService.getBaseUrl()}/rfid/rewash`
+  const res = await apiPost(url, { tag_ids: tagIds.join(','), ...payload })
+  clearApiCache()
+  return res
+}
+
+export async function doVendorComplete(tagIds: string[], officer: string): Promise<ApiResult<any>> {
+  const url = `${ApiService.getBaseUrl()}/rfid/vendor-complete`
   const res = await apiPost(url, { tag_ids: tagIds.join(','), officer })
   clearApiCache()
   return res

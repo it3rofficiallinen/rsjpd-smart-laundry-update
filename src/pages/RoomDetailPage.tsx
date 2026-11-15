@@ -4,6 +4,7 @@ import { getRoomDetailFull, adminUpdateRoom, doLaundryIn } from '../services/rfi
 import { Spinner, EmptyState } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { useAuth } from '../store/auth'
+import { useStatusLabel } from '../store/appConfig'
 import { formatDate, formatDateTime } from '../services/auth'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 import { usePrintPrompt } from '../store/printPrompt'
@@ -56,6 +57,8 @@ export default function RoomDetailPage() {
   const admin = isAdmin()
   const [editRoom, setEditRoom] = useState(false)
   const requestPrint = usePrintPrompt((s) => s.request)
+  const statusLabel = useStatusLabel()
+  const lkLabel = statusLabel('LK', 'Laundry Kotor')
 
   // Kirim ke Laundry Kotor
   const [selTags, setSelTags] = useState<Set<string>>(new Set())
@@ -147,7 +150,7 @@ export default function RoomDetailPage() {
         room_id: id,
       })
       if (res.ok) {
-        toast.success(res.data?.message || 'Berhasil dikirim ke laundry kotor')
+        toast.success(res.data?.message || `Berhasil dikirim ke ${lkLabel}`)
         const rowsToPrint = selectedTags.map((t) => ({
           epc: t.tag_id,
           item_name: t.item_name,
@@ -160,7 +163,7 @@ export default function RoomDetailPage() {
           status_code: t.statusItem_id,
         }))
         requestPrint({
-          title: 'Masuk Laundry Kotor',
+          title: `Masuk ${lkLabel}`,
           note: `Dikirim dari ruangan ${room?.room || '-'}`,
           meta: printMeta([
             metaEntry('Tanggal', printDateLabel(laundryDate)),
@@ -268,7 +271,7 @@ export default function RoomDetailPage() {
                   <svg className="w-4 h-4 mr-1.5 inline-block" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M9 11.25h6M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
                   </svg>
-                  Kirim Laundry Kotor ({selectedTags.length})
+                  Kirim {lkLabel} ({selectedTags.length})
                 </button>
               </div>
             </div>
@@ -487,7 +490,7 @@ export default function RoomDetailPage() {
         <div className="fixed inset-0 z-[500] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setLaundryOpen(false)} />
           <div className="relative bg-white rounded-2xl shadow-menu w-full max-w-md p-6">
-            <h3 className="text-lg font-semibold text-gray-800 mb-1">Kirim ke Laundry Kotor</h3>
+            <h3 className="text-lg font-semibold text-gray-800 mb-1">Kirim ke {lkLabel}</h3>
             <p className="text-xs text-gray-500 mb-4">
               {selectedTags.length} item dipilih · {room?.room_name || 'Ruangan'}
             </p>
@@ -530,7 +533,7 @@ export default function RoomDetailPage() {
                 className="btn flex-1 text-white font-medium"
                 style={{ backgroundColor: '#d35400', opacity: laundryBusy || !laundryOfficer ? 0.55 : 1 }}
               >
-                {laundryBusy ? 'Mengirim...' : 'Kirim Laundry Kotor'}
+                {laundryBusy ? 'Mengirim...' : `Kirim ${lkLabel}`}
               </button>
             </div>
           </div>

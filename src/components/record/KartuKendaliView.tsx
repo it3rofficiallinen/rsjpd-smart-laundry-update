@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { getReportRoomLaundryRecap, exportReportExcel } from '../../services/rfidData'
 import { toast } from '../ui/toast'
 import { Spinner, EmptyState } from '../ui/badges'
+import { useStatusLabel } from '../../store/appConfig'
 
 type RekonDay = { date: string; sent: number; to_laundry: number; balance: number }
 type RekonRoom = {
@@ -149,6 +150,8 @@ function RoomCard({ r }: { r: RekonRoom }) {
 }
 
 export default function KartuKendaliView() {
+  const statusLabel = useStatusLabel()
+  const lkLabel = statusLabel('LK', 'Laundry Kotor')
   const [from, setFrom] = useState(yesterdayISO)
   const [to, setTo] = useState(todayISO)
   const [data, setData] = useState<any>(null)
@@ -218,9 +221,9 @@ export default function KartuKendaliView() {
         <span className="text-emerald-600 font-semibold">Cara pakai:</span>
         <span>
           Tiap kartu = satu ruangan. <b className="text-sky-600">Kirim</b> = linen yang dikirim ke ruangan,{' '}
-          <b className="text-amber-500">Kembali</b> = linen yang sudah turun ke Laundry Kotor. <b>Saldo</b> = selisihnya (kirim - kembali).
+          <b className="text-amber-500">Kembali</b> = linen yang sudah turun ke {lkLabel}. <b>Saldo</b> = selisihnya (kirim - kembali).
           Badge <b className="text-emerald-700">Sesuai</b> artinya semua aman; badge <b className="text-red-500">Beda</b> artinya ada linen yang belum
-          turun ke Laundry Kotor (atau catatan kurang). Klik Rincian untuk melihat detail per tanggal.
+          turun ke {lkLabel} (atau catatan kurang). Klik Rincian untuk melihat detail per tanggal.
         </span>
       </div>
 

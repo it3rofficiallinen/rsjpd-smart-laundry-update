@@ -1,24 +1,13 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
+import type { ComponentType } from 'react'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../store/auth'
-import {
-  IconDashboard,
-  IconRfid,
-  IconLaundry,
-  IconArchive,
-  IconTag,
-  IconBasket,
-  IconSettings,
-  IconSearch,
-  IconLogout,
-  IconChevronLeft,
-  IconReport,
-  IconTerminal,
-  IconSparkles,
-} from '../icons'
+import { IconChevronLeft, IconLogout } from '../icons'
 import { ReaderBadge } from '../ui/badges'
 import { getRoleLabel, logout } from '../../services/auth'
 import { Config } from '../../config/config'
+import { useAppConfig, useAppConfigSections } from '../../store/appConfig'
+import { desktopMenuTarget } from '../../config/desktopMenu'
 import RfidReaderService from '../../services/rfid'
 import { toast } from '../ui/toast'
 import logo from '../../assets/rsjpharkit.png'
@@ -26,58 +15,56 @@ import logoSq from '../../assets/rsjpharkit-square.png'
 import { useIsAndroid, useAndroidClass } from '../../hooks/usePlatform'
 import BottomNav from './BottomNav'
 
-interface NavItem {
+interface SidebarLink {
   key: string
   label: string
-  icon: React.ReactNode
-  path?: string
-  children?: ({ label?: string; path?: string; badge?: string; type?: 'link' | 'group'; icon?: React.ReactNode })[]
+  path: string
+  icon: ComponentType<{ className?: string }>
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { key: 'dashboard', label: 'Dashboard', icon: <IconDashboard />, path: '/' },
-  { key: 'rfid', label: 'Aksi RFID', icon: <IconRfid />, path: '/rfid-action' },
-  {
-    key: 'laundry-kotor',
-    label: 'Laundry Kotor',
-    icon: <IconLaundry />,
-    children: [
-      { label: 'Masuk Laundry Kotor', path: '/laundry/kotor', icon: <IconLaundry className="w-4 h-4" /> },
-      { label: 'Proses Sitanala', path: '/laundry/sitanala', icon: <IconLaundry className="w-4 h-4" /> },
-    ],
-  },
-  {
-    key: 'laundry-bersih',
-    label: 'Laundry Bersih',
-    icon: <IconLaundry />,
-    children: [
-      { label: 'Masuk Laundry Bersih', path: '/laundry/bersih', icon: <IconLaundry className="w-4 h-4" /> },
-      { label: 'Kirim ke Ruangan', path: '/laundry/ruangan', icon: <IconBasket className="w-4 h-4" /> },
-    ],
-  },
-  {
-    key: 'storage',
-    label: 'Penyimpanan',
-    icon: <IconArchive />,
-    children: [
-      { label: 'Simpan Lemari', path: '/laundry/lemari', icon: <IconArchive className="w-4 h-4" /> },
-      { label: 'Register Tags', path: '/register-tags', icon: <IconTag className="w-4 h-4" /> },
-    ],
-  },
-  { key: 'lookup', label: 'Cari Tag', icon: <IconSearch />, path: '/tag-lookup' },
-  { key: 'record', label: 'Record / Laporan', icon: <IconReport />, path: '/record' },
-  { key: 'kirim-kembali', label: 'Kirim vs Kembali', icon: <IconReport />, path: '/kirim-kembali' },
-  { key: 'activity', label: 'Aktivitas Log', icon: <IconTerminal />, path: '/activity' },
-  { key: 'ai', label: 'Sistem AI', icon: <IconSparkles />, path: '/ai' },
-  { key: 'settings', label: 'Pengaturan Reader', icon: <IconSettings />, path: '/reader-settings' },
-]
+interface SidebarSection {
+  label: string
+  links: SidebarLink[]
+}
+
+/**
+ * Susun menu sidebar HANYA dari section CMS (Master Data).
+ *
+ * Tidak ada daftar menu hardcode di sini: label, section, urutan, dan
+ * tampil/tidaknya menu ditentukan admin di server. Desktop hanya memetakan
+ * key CMS ke rute halaman yang tersedia (lihat config/desktopMenu.ts).
+ */
+function buildSidebarSections(
+  sections: { label: string; items: { key: string; label: string; children?: { key: string; label: string }[] }[] }[],
+): SidebarSection[] {
+  return sections
+    .map((section) => {
+      const links: SidebarLink[] = []
+
+      for (const item of section.items) {
+        const target = desktopMenuTarget(item.key)
+        if (target) {
+          links.push({ key: item.key, label: item.label, path: target.path, icon: target.icon })
+        }
+
+        for (const child of item.children ?? []) {
+          const childTarget = desktopMenuTarget(child.key)
+          if (childTarget) {
+            links.push({ key: child.key, label: child.label, path: childTarget.path, icon: childTarget.icon })
+          }
+        }
+      }
+
+      return { label: section.label, links }
+    })
+    .filter((section) => section.links.length > 0)
+}
 
 export default function MainLayout() {
   const isAndroid = useIsAndroid()
   useAndroidClass()
 
   const [collapsed, setCollapsed] = useState(false)
-  const [openGroup, setOpenGroup] = useState<string | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
   const [readerConnected, setReaderConnected] = useState(false)
   const [showLogout, setShowLogout] = useState(false)
@@ -87,10 +74,11 @@ export default function MainLayout() {
   const navigate = useNavigate()
   const location = useLocation()
   const { user } = useAuth()
+  const appConfig = useAppConfig()
+  const autoConnectReader = useAppConfig((s) => s.hasFeature('auto_connect_reader', true))
+  const { sections: cmsSections, ready: configReady, loading: configLoading } = useAppConfigSections()
 
-  useEffect(() => {
-    if (collapsed) setOpenGroup(null)
-  }, [location, collapsed])
+  const sidebarSections = useMemo(() => buildSidebarSections(cmsSections), [cmsSections])
 
   useEffect(() => {
     if (!navRef.current) return
@@ -117,6 +105,7 @@ export default function MainLayout() {
   // Kalau reader belum siap (IP mati / daya belum nyala) tetap dicoba
   // berkala supaya operator tidak perlu connect manual.
   useEffect(() => {
+    if (!autoConnectReader) return
     let cancelled = false
     let retry: any = null
     let warned = false
@@ -144,7 +133,7 @@ export default function MainLayout() {
       cancelled = true
       if (retry) clearTimeout(retry)
     }
-  }, [])
+  }, [autoConnectReader])
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -160,21 +149,14 @@ export default function MainLayout() {
     navigate('/login')
   }
 
-  const isActive = (path?: string) => (path ? location.pathname === path : false)
-  const isChildActive = (path: string) => location.pathname.startsWith(path)
-
-  const initial = (user?.name || '?').charAt(0).toUpperCase()
+  const isActive = (path: string) =>
+    path === '/' ? location.pathname === '/' : location.pathname === path || location.pathname.startsWith(`${path}/`)
 
   // Desktop sidebar toggle
   const toggleSidebar = () => setCollapsed((c) => !c)
 
   // Android drawer toggle
   const toggleOverflow = () => setOverflowOpen((o) => !o)
-
-  const go = (path: string) => {
-    navigate(path)
-    setOverflowOpen(false)
-  }
 
   const avatarUrl = user?.photo ? `${Config.ApiBaseUrl}/storage/${user.photo}` : null
   const initialLetter = (user?.name || '?').charAt(0).toUpperCase()
@@ -196,8 +178,8 @@ export default function MainLayout() {
               <>
                 <img src={logo} alt="RSJPD Harapan Kita" className="h-8 w-auto max-w-[130px] object-contain shrink-0" />
                 <div className="min-w-0 animate-fade-in">
-                  <p className="font-semibold text-sm leading-tight truncate">Smart Laundry</p>
-                  <p className="text-[11px] text-gray-400 leading-tight truncate">RSJPD Harapan Kita</p>
+                  <p className="font-semibold text-sm leading-tight truncate">{appConfig.config?.branding?.name || 'Smart Laundry'}</p>
+                  <p className="text-[11px] text-gray-400 leading-tight truncate">{appConfig.config?.branding?.subtitle || 'RSJPD Harapan Kita'}</p>
                 </div>
               </>
             )}
@@ -214,85 +196,53 @@ export default function MainLayout() {
             {!collapsed && <span>Persempit Menu</span>}
           </button>
 
-          {/* Nav */}
+          {/* Nav: 100% dari CMS Master Data */}
           <nav ref={navRef} className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
-            {NAV_ITEMS.map((item) => {
-              const active = isActive(item.path)
-              const childActive = item.children?.some((c) => c.type !== 'group' && c.path && isChildActive(c.path))
-              const isOpen = openGroup === item.key
+            {sidebarSections.map((section) => (
+              <div key={section.label} className="pb-1">
+                {!collapsed && (
+                  <p className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-gray-500">
+                    {section.label}
+                  </p>
+                )}
+                <div className="space-y-1">
+                  {section.links.map((link) => {
+                    const active = isActive(link.path)
+                    const Icon = link.icon
 
-              if (item.children) {
-                return (
-                  <div key={item.key}>
-                    <button
-                      onClick={() => setOpenGroup(isOpen ? null : item.key)}
-                      title={collapsed ? item.label : undefined}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
-                        collapsed ? 'justify-center' : ''
-                      } ${childActive ? 'bg-primary text-white' : 'text-gray-300 hover:bg-white/10 hover:text-white'}`}
-                    >
-                      <span className="shrink-0">{item.icon}</span>
-                      {!collapsed && <span className="flex-1 text-left">{item.label}</span>}
-                      {!collapsed && (
-                        <svg
-                          className={`w-4 h-4 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        >
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                        </svg>
-                      )}
-                    </button>
-                    {!collapsed && isOpen && (
-                      <div className="ml-4 pl-4 border-l border-white/10 mt-1 space-y-1 animate-fade-in">
-                        {item.children.map((c, i) =>
-                          c.type === 'group' ? (
-                            <div key={`g-${i}`} className="px-3 pt-3 text-[10px] font-semibold uppercase tracking-wider text-gray-500">
-                              {c.label}
-                            </div>
-                          ) : (
-                            <button
-                              key={c.path}
-                              onClick={() => {
-                                navigate(c.path!)
-                                setOpenGroup(null)
-                              }}
-                              className={`w-full text-left px-3 py-2 rounded-lg text-[13px] transition-colors ${
-                                isChildActive(c.path!)
-                                  ? 'bg-primary/15 text-primary font-medium'
-                                  : 'text-gray-400 hover:text-white hover:bg-white/5'
-                              }`}
->
-                               {c.icon && <span className="shrink-0">{c.icon}</span>}
-                               {c.label}
-                             </button>
-                          ),
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )
-              }
+                    return (
+                      <button
+                        key={link.key}
+                        onClick={() => navigate(link.path)}
+                        title={collapsed ? link.label : undefined}
+                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
+                          collapsed ? 'justify-center' : ''
+                        } ${
+                          active
+                            ? 'bg-primary text-white shadow-lg shadow-primary/25'
+                            : 'text-gray-300 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        <Icon className="w-5 h-5 shrink-0" />
+                        {!collapsed && <span className="flex-1 text-left">{link.label}</span>}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
 
-              return (
-                <button
-                  key={item.key}
-                  onClick={() => item.path && navigate(item.path)}
-                  title={collapsed ? item.label : undefined}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
-                    collapsed ? 'justify-center' : ''
-                  } ${
-                    active
-                      ? 'bg-primary text-white shadow-lg shadow-primary/25'
-                      : 'text-gray-300 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <span className="shrink-0">{item.icon}</span>
-                  {!collapsed && <span className="flex-1 text-left">{item.label}</span>}
-                </button>
-              )
-            })}
+            {sidebarSections.length === 0 && (
+              <div className="px-3 py-4">
+                {!collapsed && (
+                  <p className="text-[11px] leading-relaxed text-gray-500">
+                    {configLoading || !configReady
+                      ? 'Memuat menu dari Master Data...'
+                      : 'Belum ada menu desktop yang aktif di Master Data.'}
+                  </p>
+                )}
+              </div>
+            )}
           </nav>
 
           {/* Reader status */}

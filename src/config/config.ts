@@ -54,7 +54,7 @@ export const Config = {
     storageOut: (base: string) => `${base}/rfid/storage-out`,
     laundryIn: (base: string) => `${base}/rfid/laundry-in`,
     laundryOut: (base: string) => `${base}/rfid/laundry-out`,
-    sitanalaComplete: (base: string) => `${base}/rfid/sitanala-complete`,
+    VendorComplete: (base: string) => `${base}/rfid/vendor-complete`,
     pemusnahan: (base: string) => `${base}/rfid/pemusnahan`,
     shadowStore: (base: string) => `${base}/tagid/shadow/store`,
     dashboard: (base: string) => `${base}/rfid/dashboard`,
@@ -99,8 +99,9 @@ export const STATUS_META: Record<
   TS: { label: 'Tersimpan', color: '#3b82f6', bg: '#eff6ff', border: '#bfdbfe' },
   DG: { label: 'Sedang Digunakan', color: '#10b981', bg: '#ecfdf5', border: '#a7f3d0' },
   LK: { label: 'Laundry Kotor', color: '#f59e0b', bg: '#fffbeb', border: '#fde68a' },
-  SN: { label: 'Masuk Proses Sitanala', color: '#8b5cf6', bg: '#f5f3ff', border: '#ddd6fe' },
+  SN: { label: 'Masuk Proses Vendor Laundry', color: '#8b5cf6', bg: '#f5f3ff', border: '#ddd6fe' },
   LB: { label: 'Masuk Laundry Bersih', color: '#06b6d4', bg: '#ecfeff', border: '#a5f3fc' },
+  CU: { label: 'Cuci Ulang', color: '#6f42c1', bg: '#f5f3ff', border: '#ddd6fe' },
   PS: { label: 'Pemusnahan', color: '#ef4444', bg: '#fef2f2', border: '#fecaca' },
 }
 
@@ -109,16 +110,85 @@ export const DASHBOARD_CARDS = [
   { code: 'TS', label: 'Tersimpan', bg: '#2ecc71' },
   { code: 'DG', label: 'Digunakan', bg: '#f1c40f' },
   { code: 'LK', label: 'Laundry Kotor', bg: '#e67e22' },
-  { code: 'SN', label: 'Masuk Proses Sitanala', bg: '#9b59b6' },
+  { code: 'SN', label: 'Masuk Proses Vendor Laundry', bg: '#9b59b6' },
   { code: 'LB', label: 'Masuk Laundry Bersih', bg: '#1abc9c' },
+  { code: 'CU', label: 'Cuci Ulang', bg: '#6f42c1' },
   { code: 'PS', label: 'Pemusnahan', bg: '#95a5a6' },
 ]
 
-export function getStatusMeta(code: string) {
-  return STATUS_META[code] ?? {
-    label: code,
-    color: '#6b7280',
-    bg: '#f3f4f6',
-    border: '#e5e7eb',
+/**
+ * Label status dari master data server. Server adalah sumber utama; nilai di
+ * STATUS_META hanya dipakai sebagai cadangan bila konfigurasi belum termuat.
+ */
+const serverStatusMeta: Record<string, { label: string; color: string; bg: string; border: string }> = {}
+
+export function setStatusMetaFromServer(
+  statuses: { code: string; label: string; color?: string | null }[],
+): void {
+  for (const key of Object.keys(serverStatusMeta)) delete serverStatusMeta[key]
+  for (const status of statuses) {
+    const color = status.color || '#6b7280'
+    serverStatusMeta[status.code] = {
+      label: status.label,
+      color,
+      bg: `${color}14`,
+      border: `${color}33`,
+    }
   }
+}
+
+export function getStatusMeta(code: string) {
+  return (
+    serverStatusMeta[code] ??
+    STATUS_META[code] ?? {
+      label: code,
+      color: '#6b7280',
+      bg: '#f3f4f6',
+      border: '#e5e7eb',
+    }
+  )
+}
+
+/**
+ * Nama vendor dari master data server (mis. Vendor). Dipakai untuk label
+ * seperti "Kirim ke <vendor>" agar admin bisa mengganti nama vendor tanpa
+ * membangun ulang aplikasi.
+ */
+const serverVendorNames: Record<string, string> = {}
+
+export function setVendorsFromServer(vendors: { code: string; name: string }[]): void {
+  for (const key of Object.keys(serverVendorNames)) delete serverVendorNames[key]
+  for (const vendor of vendors) {
+    if (vendor.code && vendor.name) serverVendorNames[vendor.code] = vendor.name
+  }
+}
+
+export function getVendorName(code: string, fallback = 'Vendor Laundry'): string {
+  return serverVendorNames[code] || fallback
+}
+
+export function getLaundryVendorName(fallback = 'Vendor Laundry'): string {
+  return getVendorName('Vendor', fallback)
+}
+
+/**
+ * Kata kunci ruangan internal yang tidak boleh muncul sebagai "ruangan tujuan".
+ * Nama status/vendor ikut diperhitungkan agar tetap benar setelah admin
+ * mengganti nama di Master Data.
+ */
+const EXCLUDED_ROOM_KEYWORDS = ['gudang pusat', 'pemusnahan', 'lemari penyimpanan', 'pencucian']
+
+export function isExcludedRoom(name: string): boolean {
+  const n = (name || '').toLowerCase()
+  const dynamic = [
+    getStatusMeta('LK').label,
+    getStatusMeta('LB').label,
+    getStatusMeta('SN').label,
+    getVendorName('Vendor', ''),
+  ]
+
+  return [...EXCLUDED_ROOM_KEYWORDS, ...dynamic].some((keyword) => {
+    const k = (keyword || '').toLowerCase()
+    return k !== '' && (n === k || n.includes(k))
+  })
 }
