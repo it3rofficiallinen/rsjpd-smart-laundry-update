@@ -36,7 +36,15 @@ export interface AppConfigMenu {
 export interface AppConfigPayload {
   version: string
   client?: string
-  branding: { name: string; subtitle: string; footer: string }
+  branding: {
+    name: string
+    subtitle: string
+    footer: string
+    navbar_tagline?: string
+    logo?: string | null
+    logo_mark?: string | null
+    favicon?: string | null
+  }
   content?: Record<string, string>
   features?: Record<string, boolean>
   settings: Record<string, any>
@@ -222,5 +230,9 @@ export function useAppBranding() {
     name: branding?.name || 'Smart Laundry',
     subtitle: branding?.subtitle || 'RSJPD Harapan Kita',
     footer: branding?.footer || 'RSJPD Harapan Kita V2.0',
+    navbarTagline: branding?.navbar_tagline || 'Smart Laundry Management System',
+    logo: branding?.logo || null,
+    logoMark: branding?.logo_mark || null,
+    favicon: branding?.favicon || null,
   }
 }

@@ -173,10 +173,10 @@ export default function MainLayout() {
           {/* Logo */}
           <div className={`flex items-center gap-3 px-4 h-16 border-b border-white/10 shrink-0 overflow-hidden`}>
             {collapsed ? (
-              <img src={logoSq} alt="RSJPD Harapan Kita" className="w-9 h-9 rounded-lg object-contain shrink-0" />
+              <img src={appConfig.config?.branding?.logo_mark || logoSq} alt={appConfig.config?.branding?.name || 'RSJPD Harapan Kita'} className="w-9 h-9 rounded-lg object-contain shrink-0" />
             ) : (
               <>
-                <img src={logo} alt="RSJPD Harapan Kita" className="h-8 w-auto max-w-[130px] object-contain shrink-0" />
+                <img src={appConfig.config?.branding?.logo || logo} alt={appConfig.config?.branding?.name || 'RSJPD Harapan Kita'} className="h-8 w-auto max-w-[130px] object-contain shrink-0" />
                 <div className="min-w-0 animate-fade-in">
                   <p className="font-semibold text-sm leading-tight truncate">{appConfig.config?.branding?.name || 'Smart Laundry'}</p>
                   <p className="text-[11px] text-gray-400 leading-tight truncate">{appConfig.config?.branding?.subtitle || 'RSJPD Harapan Kita'}</p>
@@ -292,7 +292,9 @@ export default function MainLayout() {
                 </span>
                 {readerConnected ? 'Terhubung' : 'Tidak Terhubung'}
               </div>
-              <span className="text-xs text-gray-400 hidden md:block">Smart Laundry Management System</span>
+              <span className="text-xs text-gray-400 hidden md:block truncate max-w-[420px]" title={appConfig.config?.branding?.navbar_tagline || 'Smart Laundry Management System'}>
+                {appConfig.config?.branding?.navbar_tagline || 'Smart Laundry Management System'}
+              </span>
             </div>
 
             {/* Profile */}
