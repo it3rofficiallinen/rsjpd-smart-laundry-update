@@ -186,6 +186,17 @@ export async function doStorageOut(tagIds: string[], payload: {
   return res
 }
 
+export async function doWarehouseTransfer(tagIds: string[], payload: {
+  warehouse_id: number
+  officer: string
+  date?: string
+}): Promise<ApiResult<any>> {
+  const url = Config.endpoints.warehouseTransfer(ApiService.getBaseUrl())
+  const res = await apiPost(url, { tag_ids: tagIds.join(','), ...payload })
+  clearApiCache()
+  return res
+}
+
 export async function doLaundryIn(tagIds: string[], payload: {
   weight: number
   danger: string

@@ -6,6 +6,7 @@ import RegisterTagsModal from '../components/register/RegisterTagsModal'
 import {
   doStorageIn,
   doStorageOut,
+  doWarehouseTransfer,
   doLaundryIn,
   doLaundryOut,
   doRewash,
@@ -27,6 +28,7 @@ export default function RFIDActionPage() {
     type: string
     title: string
     color: string
+    warehouseId?: number
   }>(null)
   const [rooms, setRooms] = useState<{ id_room: number; room: string }[]>([])
   const [busy, setBusy] = useState(false)
@@ -53,8 +55,21 @@ export default function RFIDActionPage() {
   const psLabel = statusLabel('PS', 'Pemusnahan')
   const cuLabel = statusLabel('CU', 'Cuci Ulang')
 
-  const openModal = async (type: string, title: string, color: string) => {
-    setActionModal({ type, title, color })
+  const warehouseActions = [
+    { menuKey: 'rfid.action.warehouse_pusat', code: 'GD-PUSAT', fallback: 'Kirim ke Gudang Pusat', color: '#16a085' },
+    { menuKey: 'rfid.action.warehouse_logistik', code: 'GD-LOGISTIK', fallback: 'Kirim ke Gudang Logistik', color: '#2980b9' },
+    { menuKey: 'rfid.action.warehouse_tokosukai', code: 'TOKUSHUKAI', fallback: 'Kirim ke Tokushukai', color: '#8e44ad' },
+  ].flatMap((action) => {
+    if (!appConfig.hasMenu(action.menuKey)) return []
+    const warehouse = (appConfig.config?.warehouses || []).find(
+      (w: { code: string; is_active: boolean }) => w.code === action.code,
+    )
+    if (!warehouse || !warehouse.is_active) return []
+    return [{ ...action, warehouse, label: appConfig.menuLabel(action.menuKey, action.fallback) }]
+  })
+
+  const openModal = async (type: string, title: string, color: string, warehouseId?: number) => {
+    setActionModal({ type, title, color, warehouseId })
     setRoomId('')
     setRoomQuery('')
     setRoomOpen(false)
@@ -83,6 +98,13 @@ export default function RFIDActionPage() {
         case 'storage-out':
           if (!roomId) return toast.warning('Pilih ruangan tujuan')
           res = await doStorageOut(selected, { room_id: Number(roomId), ...common })
+          break
+        case 'warehouse-transfer':
+          if (!actionModal.warehouseId) return toast.warning('Gudang tujuan tidak tersedia')
+          res = await doWarehouseTransfer(selected, {
+            warehouse_id: actionModal.warehouseId,
+            ...common,
+          })
           break
         case 'laundry-in':
           res = await doLaundryIn(selected, {
@@ -184,6 +206,7 @@ export default function RFIDActionPage() {
     const show = {
       simpanLemari: count > 0 && !anyApplied && (all('GD') || all('LB')),
       kirimRuangan: count > 0 && !anyApplied && (all('GD') || all('TS') || all('LB')),
+      warehouseTransfer: count > 0 && !anyApplied && warehouseActions.length > 0,
       laundryKotor: count > 0 && !anyApplied && (all('GD') || all('TS') || all('DG') || all('LB')),
       kirimVendor: count > 0 && !anyApplied && all('LK'),
       selesaiVendor: count > 0 && !anyApplied && all('SN'),
@@ -279,6 +302,17 @@ export default function RFIDActionPage() {
         {renderBtn('kirimRuangan', 'Kirim Ruangan', '#2980b9', show.kirimRuangan, () =>
           openModal('storage-out', 'Kirim Ke Ruangan', '#2980b9')
         )}
+        {warehouseActions.map((action) => (
+          <button
+            key={action.menuKey}
+            onClick={() => openModal('warehouse-transfer', action.label, action.color, action.warehouse.id)}
+            disabled={!show.warehouseTransfer || busy}
+            className="btn !py-2 !px-4 text-xs text-white"
+            style={{ backgroundColor: action.color, opacity: show.warehouseTransfer && !busy ? 1 : 0.5 }}
+          >
+            {action.label} ({count})
+          </button>
+        ))}
         {renderBtn('laundryKotor', lkLabel, '#d35400', show.laundryKotor, () =>
           openModal('laundry-in', `Masuk ${lkLabel}`, '#d35400')
         )}
@@ -376,6 +410,27 @@ export default function RFIDActionPage() {
                     </div>
                   )}
                 </Field>
+                <Field label="Petugas">
+                  <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
+                </Field>
+                <Field label="Tanggal">
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" disabled />
+                </Field>
+              </>
+            )}
+
+            {actionModal.type === 'warehouse-transfer' && (
+              <>
+                <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2 text-sm text-emerald-800">
+                  Gudang tujuan:{' '}
+                  <span className="font-semibold">
+                    {warehouseActions.find((a) => a.warehouse.id === actionModal.warehouseId)?.warehouse.name || '-'}
+                  </span>
+                  <div className="text-xs text-emerald-700/80 mt-0.5">
+                    Status item setelah dipindah:{' '}
+                    {warehouseActions.find((a) => a.warehouse.id === actionModal.warehouseId)?.warehouse.default_status || 'GD'}
+                  </div>
+                </div>
                 <Field label="Petugas">
                   <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
                 </Field>
@@ -494,7 +549,7 @@ export default function RFIDActionPage() {
 }
 
 function needOfficer(type: string): boolean {
-  return type === 'storage-out' || type === 'storage-in' || type === 'laundry-in' || type === 'laundry-out' || type === 'Vendor' || type === 'pemusnahan' || type === 'rewash'
+  return type === 'storage-out' || type === 'storage-in' || type === 'warehouse-transfer' || type === 'laundry-in' || type === 'laundry-out' || type === 'Vendor' || type === 'pemusnahan' || type === 'rewash'
 }
 
 function todayISO(date?: Date): string {

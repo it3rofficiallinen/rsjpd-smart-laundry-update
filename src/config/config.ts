@@ -52,6 +52,7 @@ export const Config = {
     registerTags: (base: string) => `${base}/rfid/register-tags`,
     storageIn: (base: string) => `${base}/rfid/storage-in`,
     storageOut: (base: string) => `${base}/rfid/storage-out`,
+    warehouseTransfer: (base: string) => `${base}/rfid/warehouse-transfer`,
     laundryIn: (base: string) => `${base}/rfid/laundry-in`,
     laundryOut: (base: string) => `${base}/rfid/laundry-out`,
     VendorComplete: (base: string) => `${base}/rfid/vendor-complete`,
