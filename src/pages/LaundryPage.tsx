@@ -11,7 +11,7 @@ import {
   getRooms,
 } from '../services/rfidData'
 import { useAuth } from '../store/auth'
-import { useLaundryVendorName, useStatusLabel } from '../store/appConfig'
+import { useLaundryVendorName, useStatusLabel, useWarehouseStatuses } from '../store/appConfig'
 import { isExcludedRoom } from '../config/config'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 import { usePrintPrompt } from '../store/printPrompt'
@@ -96,6 +96,7 @@ export default function LaundryPage() {
   const requestPrint = usePrintPrompt((s) => s.request)
   const statusLabel = useStatusLabel()
   const laundryVendor = useLaundryVendorName()
+  const warehouseStatuses = useWarehouseStatuses()
   const modes = buildModes(statusLabel, laundryVendor)
   const lkLabel = statusLabel('LK', 'Laundry Kotor')
   const snLabel = statusLabel('SN', 'Proses')
@@ -120,8 +121,10 @@ export default function LaundryPage() {
 
   const validTags = useMemo(() => selectedTags.filter((t) => t.registered !== false), [selectedTags])
   const allGDorLB = useMemo(
-    () => validTags.length > 0 && validTags.every((t) => t.status_code === 'GD' || t.status_code === 'LB'),
-    [validTags],
+    () =>
+      validTags.length > 0 &&
+      validTags.every((t) => !!t.status_code && (warehouseStatuses.includes(t.status_code) || t.status_code === 'LB')),
+    [validTags, warehouseStatuses],
   )
   const roomSummary = useMemo(() => {
     const map: Record<string, number> = {}

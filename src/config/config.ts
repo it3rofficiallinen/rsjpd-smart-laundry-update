@@ -96,7 +96,9 @@ export const STATUS_META: Record<
   string,
   { label: string; color: string; bg: string; border: string }
 > = {
-  GD: { label: 'Gudang Baru', color: '#6b7280', bg: '#f3f4f6', border: '#e5e7eb' },
+  GD: { label: 'Gudang Logistik', color: '#6b7280', bg: '#f3f4f6', border: '#e5e7eb' },
+  GP: { label: 'Gudang Pusat', color: '#16a085', bg: '#ecfdf5', border: '#a7f3d0' },
+  GT: { label: 'Gudang Tokushukai', color: '#8e44ad', bg: '#f5f3ff', border: '#ddd6fe' },
   TS: { label: 'Tersimpan', color: '#3b82f6', bg: '#eff6ff', border: '#bfdbfe' },
   DG: { label: 'Sedang Digunakan', color: '#10b981', bg: '#ecfdf5', border: '#a7f3d0' },
   LK: { label: 'Laundry Kotor', color: '#f59e0b', bg: '#fffbeb', border: '#fde68a' },
@@ -107,7 +109,9 @@ export const STATUS_META: Record<
 }
 
 export const DASHBOARD_CARDS = [
-  { code: 'GD', label: 'Gudang Baru', bg: '#3498db' },
+  { code: 'GP', label: 'Gudang Pusat', bg: '#16a085' },
+  { code: 'GD', label: 'Gudang Logistik', bg: '#3498db' },
+  { code: 'GT', label: 'Gudang Tokushukai', bg: '#8e44ad' },
   { code: 'TS', label: 'Tersimpan', bg: '#2ecc71' },
   { code: 'DG', label: 'Digunakan', bg: '#f1c40f' },
   { code: 'LK', label: 'Laundry Kotor', bg: '#e67e22' },
@@ -151,6 +155,120 @@ export function getStatusMeta(code: string) {
 }
 
 /**
+ * Kartu dashboard dibangun dari status Master Data. Urutan dan label selalu
+ * mengikuti server; daftar statis di bawah hanya fallback saat offline.
+ */
+export function getDashboardCards(
+  statuses?: { code: string; label: string; color?: string | null }[],
+): { code: string; label: string; bg: string }[] {
+  const source = statuses?.length
+    ? statuses.map((s) => ({ code: s.code, label: s.label, color: s.color || '#6b7280' }))
+    : Object.keys(serverStatusMeta).map((code) => ({
+        code,
+        label: serverStatusMeta[code].label,
+        color: serverStatusMeta[code].color,
+      }))
+
+  const codes = source.length ? source.map((s) => s.code) : DASHBOARD_CARDS.map((card) => card.code)
+
+  const priority = ['GP', 'GD', 'GT']
+  const ordered = [...codes].sort((a, b) => {
+    const ai = priority.indexOf(a)
+    const bi = priority.indexOf(b)
+    const aRank = ai === -1 ? priority.length : ai
+    const bRank = bi === -1 ? priority.length : bi
+    if (aRank !== bRank) return aRank - bRank
+    return 0
+  })
+
+  return ordered.map((code) => {
+    const found = source.find((s) => s.code === code)
+    const fallback = DASHBOARD_CARDS.find((card) => card.code === code)
+    return {
+      code,
+      label: found?.label || fallback?.label || getStatusMeta(code).label,
+      bg: found?.color || fallback?.bg || '#6b7280',
+    }
+  })
+}
+
+/** Kode status gudang dari master data server. */
+let serverWarehouseStatuses: string[] = []
+
+/** Aturan status sumber yang diizinkan per aksi, dari master data server. */
+let serverActionRules: Record<string, string[]> = {}
+
+export function setWarehouseStatusesFromServer(codes: string[]): void {
+  serverWarehouseStatuses = codes.map((code) => String(code).toUpperCase()).filter(Boolean)
+}
+
+export function setActionRulesFromServer(rules: Record<string, string[]>): void {
+  serverActionRules = {}
+  for (const [action, statuses] of Object.entries(rules || {})) {
+    serverActionRules[action] = (statuses || []).map((code) => String(code).toUpperCase())
+  }
+}
+
+const FALLBACK_WAREHOUSE_STATUSES = ['GD', 'GP', 'GT']
+
+export function effectiveWarehouseStatuses(statuses?: string[] | null): string[] {
+  return statuses?.length ? statuses : FALLBACK_WAREHOUSE_STATUSES
+}
+
+export function getWarehouseStatuses(): string[] {
+  return effectiveWarehouseStatuses(serverWarehouseStatuses)
+}
+
+export function isWarehouseStatus(code: string | null | undefined): boolean {
+  if (!code) return false
+  return getWarehouseStatuses().includes(String(code).toUpperCase())
+}
+
+/**
+ * Cek apakah sebuah status sumber diizinkan untuk suatu aksi.
+ * Fallback hanya dipakai sebelum konfigurasi server termuat.
+ */
+const FALLBACK_ACTION_RULES: Record<string, string[]> = {
+  'storage-in': ['GD', 'GP', 'GT', 'LB', 'TS'],
+  'storage-out': ['GD', 'GP', 'GT', 'LB', 'TS'],
+  'laundry-in': ['GD', 'GP', 'GT', 'DG', 'LB', 'TS'],
+  'laundry-out': ['LK'],
+  'vendor-complete': ['SN', 'CU'],
+  'rewash': ['LB', 'TS'],
+  'pemusnahan': ['GD', 'GP', 'GT', 'DG', 'LK', 'SN', 'LB', 'TS'],
+  'warehouse-transfer': ['GD', 'GP', 'GT', 'LB', 'TS'],
+}
+
+export function effectiveActionRules(rules?: Record<string, string[]> | null): Record<string, string[]> {
+  return rules && Object.keys(rules).length ? rules : FALLBACK_ACTION_RULES
+}
+
+export function isActionAllowedFrom(
+  rules: Record<string, string[]> | null | undefined,
+  action: string,
+  status: string | null | undefined,
+): boolean {
+  if (!status) return false
+  const active = effectiveActionRules(rules)
+  const key = Object.keys(active).find((item) => item.toLowerCase() === action.toLowerCase())
+  return key ? active[key].includes(String(status).toUpperCase()) : false
+}
+
+export function isActionAllowed(action: string, status: string | null | undefined): boolean {
+  return isActionAllowedFrom(serverActionRules, action, status)
+}
+
+export function allowedStatusesFrom(rules: Record<string, string[]> | null | undefined, action: string): string[] {
+  const active = effectiveActionRules(rules)
+  const key = Object.keys(active).find((item) => item.toLowerCase() === action.toLowerCase())
+  return key ? active[key] : []
+}
+
+export function allowedStatusesFor(action: string): string[] {
+  return allowedStatusesFrom(serverActionRules, action)
+}
+
+/**
  * Nama vendor dari master data server (mis. Vendor). Dipakai untuk label
  * seperti "Kirim ke <vendor>" agar admin bisa mengganti nama vendor tanpa
  * membangun ulang aplikasi.
@@ -177,7 +295,7 @@ export function getLaundryVendorName(fallback = 'Vendor Laundry'): string {
  * Nama status/vendor ikut diperhitungkan agar tetap benar setelah admin
  * mengganti nama di Master Data.
  */
-const EXCLUDED_ROOM_KEYWORDS = ['gudang pusat', 'pemusnahan', 'lemari penyimpanan', 'pencucian']
+const EXCLUDED_ROOM_KEYWORDS = ['gudang pusat', 'gudang logistik', 'area b', 'tokushukai', 'area c', 'pemusnahan', 'lemari penyimpanan', 'pencucian']
 
 export function isExcludedRoom(name: string): boolean {
   const n = (name || '').toLowerCase()

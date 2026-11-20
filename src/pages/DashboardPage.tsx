@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback, useRef, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getDashboard, getRoomRecapAll, getStatusDetail } from '../services/rfidData'
-import { DASHBOARD_CARDS, isExcludedRoom } from '../config/config'
+import { getStatusMeta, isExcludedRoom, isWarehouseStatus } from '../config/config'
 import { Spinner } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import RfidReaderService from '../services/rfid'
 import { useAuth } from '../store/auth'
-import { useAppConfig } from '../store/appConfig'
+import { useAppConfig, useDashboardCards } from '../store/appConfig'
 import { formatDate } from '../services/auth'
 import { formatDuration } from '../utils/format'
 
@@ -74,18 +74,10 @@ interface LongestGroup {
 }
 
 const WARN_HOURS: Record<string, number> = { DG: 72, LK: 48, SN: 168, LB: 72 }
-const STATUS_LABELS: Record<string, string> = {
-  GD: 'Gudang Baru',
-  TS: 'Tersimpan',
-  DG: 'Sedang Digunakan',
-  LK: 'Laundry Kotor',
-  SN: 'Proses Vendor Laundry',
-  LB: 'Laundry Bersih',
-  PS: 'Pemusnahan',
-}
+const LONGEST_STATUS_CODES = ['DG', 'LK', 'SN', 'LB']
 
 function buildLongest(responses: { ok: boolean; data?: any }[]): LongestGroup[] {
-  const codes = ['DG', 'LK', 'SN', 'LB']
+  const codes = LONGEST_STATUS_CODES
   const items: LongestGroup[] = []
   responses.forEach((res, idx) => {
     const code = codes[idx]
@@ -99,7 +91,7 @@ function buildLongest(responses: { ok: boolean; data?: any }[]): LongestGroup[] 
         subtitle: sub,
         hours,
         code,
-        label: STATUS_LABELS[code] || code,
+        label: getStatusMeta(code).label || code,
         warn: hours > (WARN_HOURS[code] ?? 0),
         roomId: it.room_id ? Number(it.room_id) : 0,
         roomName: it.room_name || '',
@@ -143,6 +135,7 @@ export default function DashboardPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const appConfig = useAppConfig()
+  const dashboardCards = useDashboardCards()
   const longestLoadedRef = useRef(false)
   const prevLongestLenRef = useRef(0)
   const prevRoomsLenRef = useRef(0)
@@ -151,7 +144,7 @@ export default function DashboardPage() {
     const [dashRes, roomsRes] = await Promise.all([getDashboard(), getRoomRecapAll()])
     if (dashRes.ok && dashRes.data) {
       const { labels, ...rest } = dashRes.data
-      // Backend mengembalikan key lowercase (gd, ts, dg...) -> ubah ke uppercase agar cocok dengan DASHBOARD_CARDS
+      // Backend mengembalikan key lowercase (gd, ts, dg...) -> ubah ke uppercase agar cocok dengan kartu Master Data.
       const normalized: Record<string, number> = {}
       for (const [k, v] of Object.entries(rest)) normalized[k.toUpperCase()] = Number(v) || 0
       setStats(normalized)
@@ -286,7 +279,7 @@ export default function DashboardPage() {
         <>
           {/* Stats cards */}
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
-            {DASHBOARD_CARDS.map((card, i) => (
+            {dashboardCards.map((card, i) => (
               <div
                 key={card.code}
                 onClick={() => navigate(card.code === 'DG' ? '/rooms' : `/status/${card.code}`)}
@@ -574,12 +567,6 @@ export default function DashboardPage() {
 
 function IconSwatch({ code }: { code: string }) {
   switch (code) {
-    case 'GD':
-      return (
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M9 11.25h6M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
-        </svg>
-      )
     case 'TS':
       return (
         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
@@ -619,6 +606,13 @@ function IconSwatch({ code }: { code: string }) {
         </svg>
       )
     default:
+      if (isWarehouseStatus(code)) {
+        return (
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M9 11.25h6M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
+          </svg>
+        )
+      }
       return null
   }
 }

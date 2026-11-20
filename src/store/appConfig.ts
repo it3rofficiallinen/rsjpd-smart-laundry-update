@@ -4,10 +4,16 @@ import { apiGet } from '../services/api'
 import { ApiService } from '../services/api'
 import { Config } from '../config/config'
 import {
+  allowedStatusesFrom,
+  effectiveWarehouseStatuses,
+  getDashboardCards,
   getLaundryVendorName,
   getStatusMeta,
+  isActionAllowedFrom,
+  setActionRulesFromServer,
   setStatusMetaFromServer,
   setVendorsFromServer,
+  setWarehouseStatusesFromServer,
 } from '../config/config'
 
 export interface AppConfigStatus {
@@ -53,6 +59,8 @@ export interface AppConfigPayload {
   statuses: AppConfigStatus[]
   vendors: any[]
   warehouses: any[]
+  warehouse_statuses?: string[]
+  action_rules?: Record<string, string[]>
 }
 
 interface State {
@@ -109,6 +117,12 @@ export const useAppConfig = create<State>()(
               setVendorsFromServer(
                 data.vendors.map((v: { code: string; name: string }) => ({ code: v.code, name: v.name })),
               )
+            }
+            if (data.warehouse_statuses?.length) {
+              setWarehouseStatusesFromServer(data.warehouse_statuses)
+            }
+            if (data.action_rules && Object.keys(data.action_rules).length) {
+              setActionRulesFromServer(data.action_rules)
             }
           }
         } catch {
@@ -189,6 +203,39 @@ export function useStatusLabel() {
     const found = config?.statuses.find((s) => s.code === code)
     return found?.label || getStatusMeta(code).label || fallback
   }
+}
+
+/**
+ * Kode status gudang dari Master Data (reaktif terhadap config).
+ */
+export function useWarehouseStatuses(): string[] {
+  const configured = useAppConfig((s) => s.config?.warehouse_statuses)
+  return effectiveWarehouseStatuses(configured)
+}
+
+/**
+ * Cek aturan aksi dari Master Data (reaktif terhadap config).
+ */
+export function useActionAllowed() {
+  const rules = useAppConfig((s) => s.config?.action_rules)
+  return (action: string, status: string | null | undefined): boolean =>
+    isActionAllowedFrom(rules, action, status)
+}
+
+/**
+ * Daftar status sumber yang diizinkan untuk sebuah aksi (reaktif).
+ */
+export function useAllowedStatuses() {
+  const rules = useAppConfig((s) => s.config?.action_rules)
+  return (action: string): string[] => allowedStatusesFrom(rules, action)
+}
+
+/**
+ * Kartu dashboard dari Master Data (reaktif terhadap config).
+ */
+export function useDashboardCards() {
+  const statuses = useAppConfig((s) => s.config?.statuses)
+  return getDashboardCards(statuses)
 }
 
 /**

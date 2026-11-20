@@ -16,7 +16,13 @@ import {
   sendTagsToWeb,
 } from '../services/rfidData'
 import { useAuth } from '../store/auth'
-import { useLaundryVendorName, useStatusLabel, useAppConfig } from '../store/appConfig'
+import {
+  useActionAllowed,
+  useAppConfig,
+  useLaundryVendorName,
+  useStatusLabel,
+  useWarehouseStatuses,
+} from '../store/appConfig'
 import { isExcludedRoom } from '../config/config'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 import { usePrintPrompt } from '../store/printPrompt'
@@ -50,23 +56,24 @@ export default function RFIDActionPage() {
   const requestPrint = usePrintPrompt((s) => s.request)
   const statusLabel = useStatusLabel()
   const laundryVendor = useLaundryVendorName()
+  const isActionAllowed = useActionAllowed()
+  const warehouseStatuses = useWarehouseStatuses()
   const lkLabel = statusLabel('LK', 'Laundry Kotor')
   const snLabel = statusLabel('SN', 'Proses')
   const psLabel = statusLabel('PS', 'Pemusnahan')
   const cuLabel = statusLabel('CU', 'Cuci Ulang')
 
-  const warehouseActions = [
-    { menuKey: 'rfid.action.warehouse_pusat', code: 'GD-PUSAT', fallback: 'Kirim ke Gudang Pusat', color: '#16a085' },
-    { menuKey: 'rfid.action.warehouse_logistik', code: 'GD-LOGISTIK', fallback: 'Kirim ke Gudang Logistik', color: '#2980b9' },
-    { menuKey: 'rfid.action.warehouse_tokosukai', code: 'TOKUSHUKAI', fallback: 'Kirim ke Tokushukai', color: '#8e44ad' },
-  ].flatMap((action) => {
-    if (!appConfig.hasMenu(action.menuKey)) return []
-    const warehouse = (appConfig.config?.warehouses || []).find(
-      (w: { code: string; is_active: boolean }) => w.code === action.code,
-    )
-    if (!warehouse || !warehouse.is_active) return []
-    return [{ ...action, warehouse, label: appConfig.menuLabel(action.menuKey, action.fallback) }]
-  })
+  // Tombol gudang sepenuhnya mengikuti Master Data: gudang aktif yang punya
+  // menu_key dan menu tersebut tersedia untuk user ini. Urutan & label dari DB.
+  const warehousePalette = ['#16a085', '#2980b9', '#8e44ad', '#fd7e14', '#0d6efd']
+  const warehouseActions = (appConfig.config?.warehouses || [])
+    .filter((w: any) => w.is_active && w.menu_key && appConfig.hasMenu(w.menu_key))
+    .map((w: any, i: number) => ({
+      menuKey: w.menu_key as string,
+      warehouse: w,
+      label: appConfig.menuLabel(w.menu_key, w.name),
+      color: warehousePalette[i % warehousePalette.length],
+    }))
 
   const openModal = async (type: string, title: string, color: string, warehouseId?: number) => {
     setActionModal({ type, title, color, warehouseId })
@@ -201,16 +208,17 @@ export default function RFIDActionPage() {
     const anyApplied = hasUnregisteredSelected
     const canKirimWeb = selectedRows.length > 0
     const canDaftar = selectedUnreg > 0
-    const all = (code: string) => statuses.length > 0 && statuses.every((s) => s === code)
+    const allAllowed = (action: string) =>
+      statuses.length > 0 && statuses.every((s) => isActionAllowed(action, s))
 
     const show = {
-      simpanLemari: count > 0 && !anyApplied && (all('GD') || all('LB')),
-      kirimRuangan: count > 0 && !anyApplied && (all('GD') || all('TS') || all('LB')),
-      warehouseTransfer: count > 0 && !anyApplied && warehouseActions.length > 0,
-      laundryKotor: count > 0 && !anyApplied && (all('GD') || all('TS') || all('DG') || all('LB')),
-      kirimVendor: count > 0 && !anyApplied && all('LK'),
-      selesaiVendor: count > 0 && !anyApplied && all('SN'),
-      rewash: count > 0 && !anyApplied && all('LB'),
+      simpanLemari: count > 0 && !anyApplied && allAllowed('storage-in'),
+      kirimRuangan: count > 0 && !anyApplied && allAllowed('storage-out'),
+      warehouseTransfer: count > 0 && !anyApplied && allAllowed('warehouse-transfer') && warehouseActions.length > 0,
+      laundryKotor: count > 0 && !anyApplied && allAllowed('laundry-in'),
+      kirimVendor: count > 0 && !anyApplied && allAllowed('laundry-out'),
+      selesaiVendor: count > 0 && !anyApplied && allAllowed('vendor-complete'),
+      rewash: count > 0 && !anyApplied && allAllowed('rewash'),
       pemusnahan: count > 0 && !hasUnregisteredSelected,
     }
     const isMixed = statuses.length > 1
@@ -428,7 +436,7 @@ export default function RFIDActionPage() {
                   </span>
                   <div className="text-xs text-emerald-700/80 mt-0.5">
                     Status item setelah dipindah:{' '}
-                    {warehouseActions.find((a) => a.warehouse.id === actionModal.warehouseId)?.warehouse.default_status || 'GD'}
+                    {warehouseActions.find((a) => a.warehouse.id === actionModal.warehouseId)?.warehouse.default_status || warehouseStatuses[0] || '-'}
                   </div>
                 </div>
                 <Field label="Petugas">
@@ -461,7 +469,7 @@ export default function RFIDActionPage() {
                   <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" disabled />
                 </Field>
                 {selectedRegisteredStatuses.length > 0 &&
-                  selectedRegisteredStatuses.every((s) => s === 'GD' || s === 'LB') && (
+                  selectedRegisteredStatuses.every((s) => warehouseStatuses.includes(s) || s === 'LB') && (
                     <Field label="Keterangan">
                       <input value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="Catatan laundry" />
                     </Field>

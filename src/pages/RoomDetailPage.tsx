@@ -4,7 +4,7 @@ import { getRoomDetailFull, adminUpdateRoom, doLaundryIn } from '../services/rfi
 import { Spinner, EmptyState } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { useAuth } from '../store/auth'
-import { useStatusLabel } from '../store/appConfig'
+import { useStatusLabel, useWarehouseStatuses } from '../store/appConfig'
 import { formatDate, formatDateTime } from '../services/auth'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 import { usePrintPrompt } from '../store/printPrompt'
@@ -58,6 +58,7 @@ export default function RoomDetailPage() {
   const [editRoom, setEditRoom] = useState(false)
   const requestPrint = usePrintPrompt((s) => s.request)
   const statusLabel = useStatusLabel()
+  const warehouseStatuses = useWarehouseStatuses()
   const lkLabel = statusLabel('LK', 'Laundry Kotor')
 
   // Kirim ke Laundry Kotor
@@ -105,7 +106,7 @@ export default function RoomDetailPage() {
   }
 
   // --- Kirim ke Laundry Kotor ---
-  const canLaundry = (t: any) => t?.statusItem_id === 'DG' || t?.statusItem_id === 'GD'
+  const canLaundry = (t: any) => t?.statusItem_id === 'DG' || warehouseStatuses.includes(t?.statusItem_id)
   const selectableTags = tags.filter(canLaundry)
   const selectedTags = selectableTags.filter((t) => selTags.has(t.tag_id))
   const allSelected = selectableTags.length > 0 && selectableTags.every((t) => selTags.has(t.tag_id))
@@ -285,7 +286,7 @@ export default function RoomDetailPage() {
                         checked={allSelected}
                         onChange={(e) => applySelAll(e.target.checked)}
                         className="accent-gray-800"
-                        title="Pilih semua (hanya status DG / GD)"
+                        title="Pilih semua (hanya status DG / GD / GP / GT)"
                       />
                     </th>
                     <th className="table-header">No</th>

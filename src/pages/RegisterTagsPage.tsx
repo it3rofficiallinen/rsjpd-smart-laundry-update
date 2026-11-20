@@ -4,12 +4,14 @@ import { Modal } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { registerTags, searchItems, getNextNumber, getRooms } from '../services/rfidData'
 import { ItemInfo } from '../types'
-import { useStatusLabel, useAppConfig } from '../store/appConfig'
+import { useAppConfig, useStatusLabel, useWarehouseStatuses } from '../store/appConfig'
 
 export default function RegisterTagsPage() {
   const appConfig = useAppConfig()
   const statusLabel = useStatusLabel()
-  const gdLabel = statusLabel('GD', 'Gudang Baru')
+  const warehouseStatuses = useWarehouseStatuses()
+  const defaultStatus = warehouseStatuses[0] || 'GD'
+  const defaultStatusLabel = statusLabel(defaultStatus, 'Gudang')
   const [tags, setTags] = useState<TagRow[]>([])
   const [item, setItem] = useState<ItemInfo | null>(null)
   const [itemQuery, setItemQuery] = useState('')
@@ -153,7 +155,7 @@ export default function RegisterTagsPage() {
               <li>Scan tag yang belum memiliki data barang (epc berwarna merah).</li>
               <li>Pilih jenis barang yang sesuai.</li>
               <li>Nomor otomatis terisi bila dikosongkan.</li>
-              <li>Tag terdaftar akan berstatus <span className="text-gray-700 font-medium">{gdLabel} (GD)</span>.</li>
+              <li>Tag terdaftar akan berstatus <span className="text-gray-700 font-medium">{defaultStatusLabel} ({defaultStatus})</span>.</li>
             </ul>
           </div>
         </div>
