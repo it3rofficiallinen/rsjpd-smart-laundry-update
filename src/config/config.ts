@@ -1,4 +1,18 @@
 const STORAGE_KEY_API_URL = 'rsjpd.api_base_url'
+const STORAGE_KEY_AREA_CODE = 'rsjpd.area_code'
+
+export function normalizeAreaCode(input: string): string {
+  const code = (input || '').trim().toUpperCase()
+  if (!code || code.length > 20 || !/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(code)) return ''
+  return code
+}
+
+function loadAreaCode(): string {
+  if (typeof window !== 'undefined') {
+    return normalizeAreaCode(localStorage.getItem(STORAGE_KEY_AREA_CODE) || '')
+  }
+  return ''
+}
 
 function loadApiBaseUrl(): string {
   if (typeof window !== 'undefined') {
@@ -11,6 +25,7 @@ function loadApiBaseUrl(): string {
 
 export const Config = {
   ApiBaseUrl: loadApiBaseUrl(),
+  AreaCode: loadAreaCode(),
   AuthToken: '',
   UserId: null as string | null,
   UserName: null as string | null,
@@ -88,6 +103,17 @@ export const Config = {
     this.ApiBaseUrl = url.replace(/\/$/, '')
     if (typeof window !== 'undefined') {
       localStorage.setItem(STORAGE_KEY_API_URL, this.ApiBaseUrl)
+    }
+  },
+
+  setAreaCode(code: string) {
+    this.AreaCode = normalizeAreaCode(code)
+    if (typeof window !== 'undefined') {
+      if (this.AreaCode) {
+        localStorage.setItem(STORAGE_KEY_AREA_CODE, this.AreaCode)
+      } else {
+        localStorage.removeItem(STORAGE_KEY_AREA_CODE)
+      }
     }
   },
 }

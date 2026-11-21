@@ -273,6 +273,9 @@ export interface ElectronApi {
     }) => Promise<{ ok: boolean; message?: string }>
     openSettings: (target: 'bluetooth' | 'printers') => Promise<{ ok: boolean; message?: string }>
   }
+  app: {
+    openExternal: (url: string) => Promise<{ ok: boolean }>
+  }
   ai: {
     getConfig: () => Promise<{ apiKey?: string; model?: string }>
     setConfig: (cfg: { apiKey?: string; model?: string }) => Promise<{ ok: boolean }>

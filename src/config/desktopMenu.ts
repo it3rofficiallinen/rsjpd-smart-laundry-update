@@ -48,6 +48,7 @@ export const DESKTOP_MENU_TARGETS: Record<string, DesktopMenuTarget> = {
   activity: { path: '/activity', icon: IconTerminal },
   ai: { path: '/ai', icon: IconSparkles },
   settings: { path: '/reader-settings', icon: IconSettings },
+  'settings.logo': { path: '/branding-logo', icon: IconSettings },
 }
 
 export function desktopMenuTarget(key?: string | null): DesktopMenuTarget | undefined {

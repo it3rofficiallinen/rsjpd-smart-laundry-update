@@ -16,6 +16,7 @@ import RecordPage from './pages/RecordPage'
 import KirimKembaliPage from './pages/KirimKembaliPage'
 import ActivityPage from './pages/ActivityPage'
 import ProfilePage from './pages/ProfilePage'
+import BrandingLogoPage from './pages/BrandingLogoPage'
 import PrintPrompt from './components/print/PrintPrompt'
 import { useAuth } from './store/auth'
 import { useAppConfig } from './store/appConfig'
@@ -66,6 +67,7 @@ export default function App() {
           <Route path="activity" element={<ActivityPage />} />
           <Route path="ai" element={<ActivityPage view="ai" />} />
           <Route path="profile" element={<ProfilePage />} />
+          <Route path="branding-logo" element={<BrandingLogoPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

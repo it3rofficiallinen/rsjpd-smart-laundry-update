@@ -56,21 +56,21 @@ export default function RewashPage() {
           <label className="label">Tanggal</label>
           <input className="input" value={date} disabled />
         </div>
+        <button
+          onClick={() => void submit(selectedRows)}
+          disabled={busy || selectedRows.length === 0 || !officer || !reason.trim()}
+          className="btn w-full !py-2.5 text-white font-semibold uppercase tracking-wide"
+          style={{
+            backgroundColor: '#0d6efd',
+            opacity: busy || selectedRows.length === 0 || !officer || !reason.trim() ? 0.55 : 1,
+          }}
+        >
+          {busy ? 'Memproses...' : `Konfirmasi Cuci Ulang (${selectedRows.length})`}
+        </button>
+        {selectedRows.length === 0 && <p className="text-xs text-gray-400">Pilih minimal satu tag terlebih dahulu.</p>}
       </div>
 
-      <ScannerPanel
-        onSelectionChange={(rows) => setSelectedRows(rows)}
-        actionButtons={(selected) => (
-          <button
-            onClick={() => void submit(selected)}
-            disabled={busy || selected.length === 0 || !officer || !reason.trim()}
-            className="btn text-white font-medium"
-            style={{ backgroundColor: '#0d6efd', opacity: busy || selected.length === 0 || !officer || !reason.trim() ? 0.55 : 1 }}
-          >
-            {busy ? 'Memproses...' : `Cuci Ulang (${selected.length})`}
-          </button>
-        )}
-      />
+      <ScannerPanel onSelectionChange={(rows) => setSelectedRows(rows)} />
     </div>
   )
 }

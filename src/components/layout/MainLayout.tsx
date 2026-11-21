@@ -2,10 +2,10 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import type { ComponentType } from 'react'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../store/auth'
-import { IconChevronLeft, IconLogout } from '../icons'
+import { IconChevronLeft, IconLogout, IconServer } from '../icons'
 import { ReaderBadge } from '../ui/badges'
 import { getRoleLabel, logout } from '../../services/auth'
-import { Config } from '../../config/config'
+import { Config, normalizeAreaCode } from '../../config/config'
 import { useAppConfig, useAppConfigSections } from '../../store/appConfig'
 import { desktopMenuTarget } from '../../config/desktopMenu'
 import RfidReaderService from '../../services/rfid'
@@ -69,6 +69,8 @@ export default function MainLayout() {
   const [readerConnected, setReaderConnected] = useState(false)
   const [showLogout, setShowLogout] = useState(false)
   const [overflowOpen, setOverflowOpen] = useState(false)
+  const [areaOpen, setAreaOpen] = useState(false)
+  const [areaDraft, setAreaDraft] = useState('')
   const profileRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
@@ -76,9 +78,18 @@ export default function MainLayout() {
   const { user } = useAuth()
   const appConfig = useAppConfig()
   const autoConnectReader = useAppConfig((s) => s.hasFeature('auto_connect_reader', true))
+  const areaCodeAdminOnly = useAppConfig((s) => s.hasFeature('area_code_admin_only', true))
+  const canEditAreaCode = !areaCodeAdminOnly || Number(user?.access) === 0
+  const hasAreaCode = Boolean(Config.AreaCode)
   const { sections: cmsSections, ready: configReady, loading: configLoading } = useAppConfigSections()
+  const configLoaded = useAppConfig((s) => s.loaded)
 
   const sidebarSections = useMemo(() => buildSidebarSections(cmsSections), [cmsSections])
+  // Kode area lokal saja tidak cukup: menu harus benar-benar tersedia untuk
+  // kode itu di Master Data. Kalau tidak, desktop tetap menampilkan pesan.
+  const areaHasDesktopMenu = configReady && sidebarSections.length > 0
+  const checkingArea = hasAreaCode && !configReady && (!configLoaded || configLoading)
+  const showAppContent = hasAreaCode && areaHasDesktopMenu
 
   useEffect(() => {
     if (!navRef.current) return
@@ -161,27 +172,32 @@ export default function MainLayout() {
   const avatarUrl = user?.photo ? `${Config.ApiBaseUrl}/storage/${user.photo}` : null
   const initialLetter = (user?.name || '?').charAt(0).toUpperCase()
 
+  function openMasterData() {
+    const base = Config.ApiBaseUrl.replace(/\/api\/?$/i, '').replace(/\/+$/, '')
+    const url = `${base}/master`
+
+    if (window.electronApi?.app) {
+      void window.electronApi.app.openExternal(url)
+    } else {
+      window.open(url, '_blank')
+    }
+  }
+
   return (
     <div className="flex h-full w-full bg-background overflow-hidden">
       {/* Desktop: Sidebar */}
-      {!isAndroid && (
+      {!isAndroid && showAppContent && (
         <aside
           className={`h-full bg-[#0f172a] text-white flex flex-col shrink-0 transition-all duration-300 ease-in-out ${
             collapsed ? 'w-[72px]' : 'w-[250px]'
           }`}
         >
           {/* Logo */}
-          <div className={`flex items-center gap-3 px-4 h-16 border-b border-white/10 shrink-0 overflow-hidden`}>
+          <div className={`flex items-center justify-center px-4 h-16 border-b border-white/10 shrink-0 overflow-hidden`}>
             {collapsed ? (
-              <img src={appConfig.config?.branding?.logo_mark || logoSq} alt={appConfig.config?.branding?.name || 'RSJPD Harapan Kita'} className="w-9 h-9 rounded-lg object-contain shrink-0" />
+              <img src={appConfig.config?.branding?.desktop_logo_mark || appConfig.config?.branding?.logo_mark || logoSq} alt={appConfig.config?.branding?.name || 'RSJPD Harapan Kita'} className="w-9 h-9 rounded-lg object-contain shrink-0" />
             ) : (
-              <>
-                <img src={appConfig.config?.branding?.logo || logo} alt={appConfig.config?.branding?.name || 'RSJPD Harapan Kita'} className="h-8 w-auto max-w-[130px] object-contain shrink-0" />
-                <div className="min-w-0 animate-fade-in">
-                  <p className="font-semibold text-sm leading-tight truncate">{appConfig.config?.branding?.name || 'Smart Laundry'}</p>
-                  <p className="text-[11px] text-gray-400 leading-tight truncate">{appConfig.config?.branding?.subtitle || 'RSJPD Harapan Kita'}</p>
-                </div>
-              </>
+              <img src={appConfig.config?.branding?.desktop_logo || appConfig.config?.branding?.logo || logo} alt={appConfig.config?.branding?.name || 'RSJPD Harapan Kita'} className="h-8 w-auto max-w-[150px] object-contain shrink-0" />
             )}
           </div>
 
@@ -266,7 +282,7 @@ export default function MainLayout() {
       )}
 
       {/* Android: Bottom Navigation */}
-      {isAndroid && (
+      {isAndroid && showAppContent && (
         <BottomNav
           onOverflowToggle={toggleOverflow}
           overflowOpen={overflowOpen}
@@ -296,6 +312,21 @@ export default function MainLayout() {
                 {appConfig.config?.branding?.navbar_tagline || 'Smart Laundry Management System'}
               </span>
             </div>
+
+            {/* Kode Area — tersedia setelah login (Admin saat saklar admin-only aktif) */}
+            {canEditAreaCode && (
+              <button
+                onClick={() => {
+                  setAreaDraft(Config.AreaCode)
+                  setAreaOpen(true)
+                }}
+                className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg border border-gray-200 bg-white text-xs text-gray-600 hover:border-primary hover:text-primary transition-colors"
+                title="Atur kode area komputer ini"
+              >
+                <IconServer className="w-4 h-4" />
+                Area: <span className="font-mono font-semibold">{Config.AreaCode || 'Semua'}</span>
+              </button>
+            )}
 
             {/* Profile */}
             <div className="relative" ref={profileRef}>
@@ -351,6 +382,19 @@ export default function MainLayout() {
                       )}
                     </div>
                   </div>
+                  {canEditAreaCode && (
+                    <button
+                      onClick={() => {
+                        setProfileOpen(false)
+                        setAreaDraft(Config.AreaCode)
+                        setAreaOpen(true)
+                      }}
+                      className="w-full flex items-center gap-2 px-4 py-3 text-sm text-gray-700 hover:bg-blue-50 transition-colors"
+                    >
+                      <IconServer className="w-4 h-4" />
+                      Kode Area Perangkat
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       setProfileOpen(false)
@@ -367,9 +411,104 @@ export default function MainLayout() {
           </header>
         )}
 
+        {/* Dialog kode area perangkat */}
+        {areaOpen && (
+          <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setAreaOpen(false)}>
+            <div className="bg-white rounded-2xl shadow-menu w-full max-w-md p-6 relative" onClick={(e) => e.stopPropagation()}>
+              <button onClick={() => setAreaOpen(false)} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+              <h3 className="text-lg font-semibold text-gray-800 mb-2 flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <IconServer className="w-5 h-5" />
+                </div>
+                Kode Area Perangkat
+              </h3>
+              <p className="text-sm text-gray-500 mb-4">
+                Kode disimpan di komputer ini dan dikirim ke server saat mengambil menu. Kosongkan untuk menampilkan semua menu.
+              </p>
+              <input
+                type="text"
+                value={areaDraft}
+                onChange={(e) => setAreaDraft(normalizeAreaCode(e.target.value))}
+                placeholder="LB-001"
+                className="input font-mono uppercase w-full"
+              />
+              <div className="mt-5 flex justify-end gap-2">
+                <button onClick={() => setAreaOpen(false)} className="px-4 py-2 rounded-lg border border-gray-200 text-sm text-gray-600 hover:bg-gray-50">
+                  Batal
+                </button>
+                <button
+                  onClick={() => {
+                    Config.setAreaCode(areaDraft)
+                    setAreaOpen(false)
+                    toast.success(Config.AreaCode ? `Kode area disimpan: ${Config.AreaCode}` : 'Kode area dihapus')
+                    window.location.reload()
+                  }}
+                  className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:opacity-90"
+                >
+                  Simpan
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Content */}
         <main className={`flex-1 overflow-y-auto ${isAndroid ? 'p-4 pb-[calc(56px+env(safe-area-inset-bottom))]' : 'p-6'}`}>
-          <Outlet />
+          {checkingArea ? (
+            <div className="h-full flex items-center justify-center">
+              <p className="text-sm text-gray-500">Memeriksa kode area dan menu Master Data...</p>
+            </div>
+          ) : showAppContent ? (
+            <Outlet />
+          ) : (
+            <div className="h-full flex items-center justify-center">
+              <div className="max-w-lg w-full bg-white rounded-2xl shadow-menu border border-gray-100 p-10 text-center">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-5">
+                  <IconServer className="w-8 h-8" />
+                </div>
+                <h2 className="text-xl font-semibold text-gray-800 mb-3">
+                  {hasAreaCode ? `Kode area ${Config.AreaCode} belum aktif` : 'Belum ada kode area'}
+                </h2>
+                <p className="text-sm leading-relaxed text-gray-500 mb-2">
+                  Mohon Bantuan Ke Admin untuk melihat halaman ini dan menu di samping.
+                </p>
+                <p className="text-xs leading-relaxed text-gray-400">
+                  {hasAreaCode
+                    ? 'Kode area ini belum memiliki menu yang diizinkan di Master Data. Setelah Admin menambahkannya, halaman dan menu akan tampil kembali.'
+                    : 'Kode area perangkat belum diisi. Setelah Admin mengisi kode area dan menu mendapat izin di Master Data, halaman dan menu akan tampil kembali.'}
+                </p>
+                <button
+                  onClick={() => void appConfig.load(true)}
+                  className="mt-5 px-4 py-2 rounded-lg border border-gray-200 text-sm text-gray-600 hover:bg-gray-50"
+                >
+                  Muat Ulang
+                </button>
+                {canEditAreaCode && (
+                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      onClick={() => {
+                        setAreaDraft(Config.AreaCode)
+                        setAreaOpen(true)
+                      }}
+                      className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:opacity-90"
+                    >
+                      Atur Kode Area
+                    </button>
+                    <button
+                      onClick={openMasterData}
+                      className="px-4 py-2 rounded-lg border border-gray-200 text-sm text-gray-600 hover:bg-gray-50"
+                    >
+                      Buka Master Data
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </main>
       </div>
 

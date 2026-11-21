@@ -44,6 +44,7 @@ const IPC = {
   AI_GET_CONFIG: 'ai:get-config',
   AI_SET_CONFIG: 'ai:set-config',
   AI_ASK: 'ai:ask',
+  OPEN_EXTERNAL: 'app:open-external',
 }
 
 contextBridge.exposeInMainWorld('electronApi', {
@@ -92,6 +93,9 @@ contextBridge.exposeInMainWorld('electronApi', {
     btConnect: (payload) => ipcRenderer.invoke(IPC.PRINT_BT_CONNECT, payload),
     btPrint: (payload) => ipcRenderer.invoke(IPC.PRINT_BT_PRINT, payload),
     openSettings: (target) => ipcRenderer.invoke(IPC.PRINT_OPEN_SETTINGS, { target }),
+  },
+  app: {
+    openExternal: (url) => ipcRenderer.invoke(IPC.OPEN_EXTERNAL, url),
   },
   ai: {
     getConfig: () => ipcRenderer.invoke(IPC.AI_GET_CONFIG),

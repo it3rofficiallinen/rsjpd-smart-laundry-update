@@ -50,6 +50,8 @@ export interface AppConfigPayload {
     logo?: string | null
     logo_mark?: string | null
     favicon?: string | null
+    desktop_logo?: string | null
+    desktop_logo_mark?: string | null
   }
   content?: Record<string, string>
   features?: Record<string, boolean>
@@ -68,6 +70,8 @@ interface State {
   /** Identitas sesi (server + user) pemilik config yang tersimpan. */
   source: string | null
   loading: boolean
+  /** Sudah pernah mencoba memuat config dari server (sukses atau gagal). */
+  loaded: boolean
   load: (force?: boolean) => Promise<void>
   menuLabel: (key: string, fallback: string) => string
   hasMenu: (key: string) => boolean
@@ -78,7 +82,7 @@ interface State {
 
 /** Config hanya boleh dipakai untuk server + user yang sama. */
 export function appConfigSessionKey(): string {
-  return `${Config.ApiBaseUrl}|${Config.UserId ?? ''}`
+  return `${Config.ApiBaseUrl}|${Config.UserId ?? ''}|${Config.AreaCode || 'all'}`
 }
 
 export const useAppConfig = create<State>()(
@@ -87,6 +91,7 @@ export const useAppConfig = create<State>()(
       config: null,
       source: null,
       loading: false,
+      loaded: false,
       async load(force = false) {
         if (!Config.AuthToken && !Config.UserId) return
         if (get().loading) return
@@ -98,8 +103,9 @@ export const useAppConfig = create<State>()(
 
         set({ loading: true })
         try {
+          const area = Config.AreaCode ? `&area=${encodeURIComponent(Config.AreaCode)}` : ''
           const res = await apiGet<{ success: boolean; data: AppConfigPayload }>(
-            `${ApiService.getBaseUrl()}/api/app-config?client=desktop&_=${Date.now()}`,
+            `${ApiService.getBaseUrl()}/api/app-config?client=desktop${area}&_=${Date.now()}`,
           )
           if (res.ok && res.data?.data) {
             const data = res.data.data
@@ -128,7 +134,7 @@ export const useAppConfig = create<State>()(
         } catch {
           // abaikan; tetap pakai cache terakhir (bila ada)
         } finally {
-          set({ loading: false })
+          set({ loading: false, loaded: true })
         }
       },
       menuLabel(key, fallback) {
@@ -281,5 +287,7 @@ export function useAppBranding() {
     logo: branding?.logo || null,
     logoMark: branding?.logo_mark || null,
     favicon: branding?.favicon || null,
+    desktopLogo: branding?.desktop_logo || null,
+    desktopLogoMark: branding?.desktop_logo_mark || null,
   }
 }

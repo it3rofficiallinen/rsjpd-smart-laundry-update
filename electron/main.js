@@ -48,6 +48,7 @@ const IPC = {
   AI_GET_CONFIG: 'ai:get-config',
   AI_SET_CONFIG: 'ai:set-config',
   AI_ASK: 'ai:ask',
+  OPEN_EXTERNAL: 'app:open-external',
 }
 
 const AI_MODEL = 'gemini-2.5-flash'
@@ -484,6 +485,15 @@ try {
     }
   }
   return { ok: true, status, message: `Tersambung ke "${name}"` }
+})
+
+ipcMain.handle(IPC.OPEN_EXTERNAL, async (_e, url) => {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
+    return { ok: false }
+  }
+
+  await shell.openExternal(url)
+  return { ok: true }
 })
 
 ipcMain.handle(IPC.PRINT_OPEN_SETTINGS, async (_e, payload) => {

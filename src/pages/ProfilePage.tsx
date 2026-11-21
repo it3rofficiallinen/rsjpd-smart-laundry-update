@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/store/auth'
+import { useAppConfig } from '@/store/appConfig'
+import { Config, normalizeAreaCode } from '@/config/config'
 import { apiGet, apiPut } from '@/services/api'
 import { getRoleLabel, logout } from '@/services/auth'
 import { ReaderBadge } from '@/components/ui/badges'
@@ -22,13 +24,17 @@ import { useIsAndroid } from '@/hooks/usePlatform'
 export default function ProfilePage() {
   const navigate = useNavigate()
   const { user } = useAuth()
+  const areaCodeAdminOnly = useAppConfig((s) => s.hasFeature('area_code_admin_only', true))
   const isAndroid = useIsAndroid()
   const toast = useToast()
+
+  const canEditAreaCode = !areaCodeAdminOnly || Number(user?.access) === 0
 
   const [profile, setProfile] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState<string | null>(null)
   const [form, setForm] = useState({ name: '', password: '', confirmPassword: '' })
+  const [areaCode, setAreaCode] = useState(Config.AreaCode)
   const [saving, setSaving] = useState(false)
   const [readerConnected, setReaderConnected] = useState(false)
   const [readerInfo, setReaderInfo] = useState<any>(null)
@@ -69,6 +75,20 @@ export default function ProfilePage() {
   function openChangePassword() {
     setForm({ name: profile?.name || '', password: '', confirmPassword: '' })
     setModal('password')
+  }
+
+  function openAreaSettings() {
+    setAreaCode(Config.AreaCode)
+    setModal('area')
+  }
+
+  function saveAreaCode() {
+    if (!canEditAreaCode) return
+    Config.setAreaCode(areaCode)
+    setAreaCode(Config.AreaCode)
+    toast.success(Config.AreaCode ? `Kode area disimpan: ${Config.AreaCode}` : 'Kode area dihapus')
+    setModal(null)
+    window.location.reload()
   }
 
   function openLogout() {
@@ -255,6 +275,18 @@ export default function ProfilePage() {
           Pengaturan Akun
         </h3>
         <div className="space-y-2">
+          {canEditAreaCode && (
+            <button onClick={openAreaSettings} className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-gray-50 transition-colors text-left">
+              <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                <IconServer className="w-5 h-5" />
+              </div>
+              <div className="flex-1">
+                <p className="font-medium text-gray-800">Kode Area Perangkat</p>
+                <p className="text-xs text-gray-400">{Config.AreaCode ? `Saat ini: ${Config.AreaCode}` : 'Atur menu sesuai area komputer ini'}</p>
+              </div>
+              <IconSettings className="w-5 h-5 text-gray-300" />
+            </button>
+          )}
           <button onClick={openChangePassword} className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-gray-50 transition-colors text-left">
             <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <IconLock className="w-5 h-5" />
@@ -279,6 +311,39 @@ export default function ProfilePage() {
       </div>
 
       {/* Modals */}
+      {canEditAreaCode && modal === 'area' && (
+        <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setModal(null)}>
+          <div className="bg-white rounded-2xl shadow-menu w-full max-w-md p-6 relative" onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => setModal(null)} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
+              <IconX className="w-6 h-6" />
+            </button>
+            <h3 className="text-lg font-semibold text-gray-800 mb-2 flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                <IconServer className="w-5 h-5" />
+              </div>
+              Kode Area Perangkat
+            </h3>
+            <p className="text-sm text-gray-500 mb-4">
+              Kode disimpan di komputer ini dan dikirim ke server saat mengambil menu. Contoh: <span className="font-mono">LB-001</span>.
+            </p>
+            <input
+              className="input font-mono uppercase"
+              value={areaCode}
+              onChange={(e) => setAreaCode(normalizeAreaCode(e.target.value))}
+              placeholder="LB-001"
+              autoFocus
+            />
+            <p className="text-xs text-gray-400 mt-2">
+              Kosongkan agar semua menu tampil. Perubahan akan memuat ulang aplikasi.
+            </p>
+            <div className="flex gap-3 mt-6">
+              <button onClick={() => setModal(null)} className="btn-secondary flex-1">Batal</button>
+              <button onClick={saveAreaCode} className="btn-primary flex-1">Simpan</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {modal === 'password' && (
         <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setModal(null)}>
           <div className="bg-white rounded-2xl shadow-menu w-full max-w-md p-6 relative" onClick={(e) => e.stopPropagation()}>

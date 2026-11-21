@@ -57,6 +57,7 @@ function headers(extra?: Record<string, string>): Record<string, string> {
     Accept: 'application/json',
   }
   if (Config.AuthToken) h.Authorization = Config.AuthToken
+  if (Config.AreaCode) h['X-AREA-CODE'] = Config.AreaCode
   if (extra) Object.assign(h, extra)
   return h
 }
@@ -95,6 +96,25 @@ export async function apiPostForm<T = any>(
   try {
     const res = await http.post<T>(url, params, {
       headers: { ...headers(), 'Content-Type': 'application/x-www-form-urlencoded' },
+      ...opts,
+    })
+    return { ok: true, data: res.data }
+  } catch (e: any) {
+    return { ok: false, message: e?.message, status: e?.status }
+  }
+}
+
+export async function apiUpload<T = any>(
+  url: string,
+  formData: FormData,
+  opts?: AxiosRequestConfig,
+): Promise<ApiResult<T>> {
+  const uploadHeaders = headers()
+  delete uploadHeaders['Content-Type']
+
+  try {
+    const res = await http.post<T>(url, formData, {
+      headers: uploadHeaders,
       ...opts,
     })
     return { ok: true, data: res.data }
@@ -155,6 +175,7 @@ export const ApiService = {
   get: apiGet,
   post: apiPost,
   postForm: apiPostForm,
+  upload: apiUpload,
   put: apiPut,
   getBaseUrl: base,
   setBaseUrl: (url: string) => {
