@@ -9,17 +9,19 @@ export function normalizeAreaCode(input: string): string {
 
 function loadAreaCode(): string {
   if (typeof window !== 'undefined') {
-    return normalizeAreaCode(localStorage.getItem(STORAGE_KEY_AREA_CODE) || '')
+    const fromFile = (window as any).electronApi?.app?.prefsGet?.('rsjpd.area_code')
+    const v = fromFile ?? localStorage.getItem(STORAGE_KEY_AREA_CODE)
+    return normalizeAreaCode(v || '')
   }
   return ''
 }
 
 function loadApiBaseUrl(): string {
   if (typeof window !== 'undefined') {
-    const saved = localStorage.getItem(STORAGE_KEY_API_URL)
+    const fromFile = (window as any).electronApi?.app?.prefsGet?.('rsjpd.api_base_url')
+    const saved = fromFile ?? localStorage.getItem(STORAGE_KEY_API_URL)
     if (saved) return saved
   }
-  // Default to empty - user must configure via settings
   return ''
 }
 
@@ -103,6 +105,7 @@ export const Config = {
     this.ApiBaseUrl = url.replace(/\/$/, '')
     if (typeof window !== 'undefined') {
       localStorage.setItem(STORAGE_KEY_API_URL, this.ApiBaseUrl)
+      ;(window as any).electronApi?.app?.prefsSet?.(STORAGE_KEY_API_URL, this.ApiBaseUrl)
     }
   },
 
@@ -111,8 +114,10 @@ export const Config = {
     if (typeof window !== 'undefined') {
       if (this.AreaCode) {
         localStorage.setItem(STORAGE_KEY_AREA_CODE, this.AreaCode)
+        ;(window as any).electronApi?.app?.prefsSet?.(STORAGE_KEY_AREA_CODE, this.AreaCode)
       } else {
         localStorage.removeItem(STORAGE_KEY_AREA_CODE)
+        ;(window as any).electronApi?.app?.prefsSet?.(STORAGE_KEY_AREA_CODE, null)
       }
     }
   },

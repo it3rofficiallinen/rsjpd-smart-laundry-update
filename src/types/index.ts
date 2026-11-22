@@ -171,6 +171,7 @@ export interface ApiResult<T = any> {
   message?: string
   data?: T
   status?: number
+  errorData?: any
 }
 
 export interface RoomRecord {

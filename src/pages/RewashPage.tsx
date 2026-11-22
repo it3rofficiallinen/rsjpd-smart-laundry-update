@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useAppConfig } from '../store/appConfig'
+import { useAppConfig, useLaundryVendorName } from '../store/appConfig'
 import ScannerPanel from '../components/scanner/ScannerPanel'
 import { TagRow } from '../types'
 import { toast } from '../components/ui/toast'
@@ -10,25 +10,30 @@ export default function RewashPage() {
   const appConfig = useAppConfig()
   const [officer, setOfficer] = useState<VerifiedOfficer | null>(null)
   const [reason, setReason] = useState('')
+  const [weight, setWeight] = useState('')
   const [busy, setBusy] = useState(false)
   const [selectedRows, setSelectedRows] = useState<TagRow[]>([])
+  const laundryVendor = useLaundryVendorName()
 
   const date = new Date().toISOString().slice(0, 10)
 
   const submit = async (rows: TagRow[]) => {
     const ids = rows.map((r) => r.epc)
+    const rewashWeight = Number(weight)
     if (ids.length === 0) return toast.warning('Tidak ada tag yang dipilih')
     if (!officer) return toast.warning('Petugas wajib diverifikasi')
     if (!reason.trim()) return toast.warning('Alasan cuci ulang wajib diisi')
+    if (!rewashWeight || rewashWeight <= 0) return toast.warning('Berat cuci ulang wajib diisi')
     setBusy(true)
     try {
-      const res = await doRewash(ids, { officer: officer.name, reason, date })
+      const res = await doRewash(ids, { officer: officer.name, reason, weight: rewashWeight, date })
       if (res.ok) {
         toast.success(res.data?.message || 'Berhasil')
         setReason('')
+        setWeight('')
         setOfficer(null)
       } else {
-        toast.error(res.data?.message || 'Gagal')
+        toast.error(res.message || res.data?.message || 'Gagal')
       }
     } finally {
       setBusy(false)
@@ -42,12 +47,24 @@ export default function RewashPage() {
           {appConfig.content('title_rewash', 'Cuci Ulang')}
         </h1>
         <p className="text-sm text-gray-500 mt-1">
-          {appConfig.content('subtitle_rewash', 'Scan tag Laundry Bersih untuk dicuci ulang')}
+          {appConfig.content('subtitle_rewash', `Scan tag Laundry Bersih untuk dicuci ulang dan dikirim ke Proses ${laundryVendor}`)}
         </p>
       </div>
 
       <div className="card p-4 space-y-3">
         <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey="rewash" />
+        <div>
+          <label className="label">Berat (kg) *</label>
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            className="input"
+            value={weight}
+            onChange={(e) => setWeight(e.target.value)}
+            placeholder="0.00"
+          />
+        </div>
         <div>
           <label className="label">Alasan Cuci Ulang</label>
           <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Contoh: noda masih tersisa" />
@@ -58,11 +75,11 @@ export default function RewashPage() {
         </div>
         <button
           onClick={() => void submit(selectedRows)}
-          disabled={busy || selectedRows.length === 0 || !officer || !reason.trim()}
+          disabled={busy || selectedRows.length === 0 || !officer || !reason.trim() || !(Number(weight) > 0)}
           className="btn w-full !py-2.5 text-white font-semibold uppercase tracking-wide"
           style={{
             backgroundColor: '#0d6efd',
-            opacity: busy || selectedRows.length === 0 || !officer || !reason.trim() ? 0.55 : 1,
+            opacity: busy || selectedRows.length === 0 || !officer || !reason.trim() || !(Number(weight) > 0) ? 0.55 : 1,
           }}
         >
           {busy ? 'Memproses...' : `Konfirmasi Cuci Ulang (${selectedRows.length})`}

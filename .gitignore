@@ -3,6 +3,10 @@ release/
 release-build/
 dist/
 resources/
+!resources/
+resources/*
+!resources/rsjpharkit.png
+!resources/icon.ico
 *.log
 .DS_Store
 jdk17.zip

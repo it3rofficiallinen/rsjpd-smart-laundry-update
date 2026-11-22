@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { execFile } = require('child_process')
@@ -75,6 +75,7 @@ async function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      devTools: isDev,
     },
   })
 
@@ -127,7 +128,7 @@ function saveReaderPrefs(prefs) {
   try {
     fs.writeFileSync(file, JSON.stringify(prefs, null, 2))
   } catch (e) {
-    console.error('Gagal menyimpan prefs reader:', e.message)
+    if (isDev) console.error('Gagal menyimpan prefs reader:', e.message)
   }
 }
 
@@ -142,14 +143,42 @@ async function autoConnectReader() {
   })
   if (result.ok) {
     saveReaderPrefs(prefs)
-    console.log('Auto-connect reader berhasil:', prefs.ip + ':' + prefs.port)
+    if (isDev) console.log('Auto-connect reader berhasil:', prefs.ip + ':' + prefs.port)
   } else {
-    console.log('Auto-connect reader gagal:', result.message)
+    if (isDev) console.log('Auto-connect reader gagal:', result.message)
   }
   return result
 }
 
+// --- App prefs persisted to userData file (survives restarts) ---
+function appPrefsPath() {
+  try { return path.join(app.getPath('userData'), 'app-prefs.json') } catch { return null }
+}
+function loadAppPrefs() {
+  const f = appPrefsPath()
+  if (!f) return {}
+  try { return JSON.parse(require('fs').readFileSync(f, 'utf8')) } catch { return {} }
+}
+function saveAppPrefs(prefs) {
+  const f = appPrefsPath()
+  if (!f) return
+  try { require('fs').writeFileSync(f, JSON.stringify(prefs || {}, null, 2)) } catch {}
+}
+ipcMain.on('prefs:get', (e, key) => {
+  const prefs = loadAppPrefs()
+  e.returnValue = (key && Object.prototype.hasOwnProperty.call(prefs, key)) ? prefs[key] : null
+})
+ipcMain.on('prefs:set', (e, key, value) => {
+  const prefs = loadAppPrefs()
+  if (value === null || value === undefined) delete prefs[key]
+  else prefs[key] = value
+  saveAppPrefs(prefs)
+  e.returnValue = true
+})
+ipcMain.on('prefs:getAll', (e) => { e.returnValue = loadAppPrefs() })
+
 app.whenReady().then(() => {
+  if (!isDev) Menu.setApplicationMenu(null)
   createWindow()
 
   app.on('activate', () => {
@@ -276,7 +305,7 @@ async function loadPrintWindow(html) {
     printWindow = new BrowserWindow({
       show: false,
       backgroundColor: '#ffffff',
-      webPreferences: { contextIsolation: true, sandbox: true },
+      webPreferences: { contextIsolation: true, sandbox: true, devTools: false },
     })
   }
   await printWindow.loadURL('data:text/html;charset=UTF-8,' + encodeURIComponent(html))
@@ -344,7 +373,7 @@ ipcMain.handle(IPC.PRINT_PREVIEW, async (_e, payload) => {
       title: title || 'Pratinjau Cetak',
       autoHideMenuBar: true,
       backgroundColor: '#ffffff',
-      webPreferences: { contextIsolation: true, sandbox: true },
+      webPreferences: { contextIsolation: true, sandbox: true, devTools: false },
     })
     await win.loadURL('data:text/html;charset=UTF-8,' + encodeURIComponent(html))
     return { ok: true }

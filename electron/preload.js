@@ -96,6 +96,9 @@ contextBridge.exposeInMainWorld('electronApi', {
   },
   app: {
     openExternal: (url) => ipcRenderer.invoke(IPC.OPEN_EXTERNAL, url),
+    prefsGet: (key) => ipcRenderer.sendSync('prefs:get', key),
+    prefsSet: (key, value) => ipcRenderer.sendSync('prefs:set', key, value),
+    prefsGetAll: () => ipcRenderer.sendSync('prefs:getAll'),
   },
   ai: {
     getConfig: () => ipcRenderer.invoke(IPC.AI_GET_CONFIG),

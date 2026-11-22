@@ -37,8 +37,9 @@ export function resetApiClient() {
         useAuth.getState().clear()
       }
 
-      // Jangan tampilkan toast di sini — biarkan caller (mis. login) yang handle
-      return Promise.reject({ message, status })
+      // Jangan tampilkan toast di sini — biarkan caller (mis. login) yang handle.
+      // data dibawa terus supaya caller bisa mendeteksi flag seperti need_weight.
+      return Promise.reject({ message, status, data: err?.response?.data })
     },
   )
 
@@ -67,7 +68,7 @@ export async function apiGet<T>(url: string, opts?: AxiosRequestConfig): Promise
     const res = await http.get<T>(url, { headers: headers(), ...opts })
     return { ok: true, data: res.data }
   } catch (e: any) {
-    return { ok: false, message: e?.message, status: e?.status }
+    return { ok: false, message: e?.message, status: e?.status, data: e?.data, errorData: e?.data }
   }
 }
 
@@ -80,7 +81,7 @@ export async function apiPost<T = any>(
     const res = await http.post<T>(url, data ?? {}, { headers: headers(), ...opts })
     return { ok: true, data: res.data }
   } catch (e: any) {
-    return { ok: false, message: e?.message, status: e?.status }
+    return { ok: false, message: e?.message, status: e?.status, data: e?.data, errorData: e?.data }
   }
 }
 
@@ -100,7 +101,7 @@ export async function apiPostForm<T = any>(
     })
     return { ok: true, data: res.data }
   } catch (e: any) {
-    return { ok: false, message: e?.message, status: e?.status }
+    return { ok: false, message: e?.message, status: e?.status, data: e?.data, errorData: e?.data }
   }
 }
 
@@ -119,7 +120,7 @@ export async function apiUpload<T = any>(
     })
     return { ok: true, data: res.data }
   } catch (e: any) {
-    return { ok: false, message: e?.message, status: e?.status }
+    return { ok: false, message: e?.message, status: e?.status, data: e?.data, errorData: e?.data }
   }
 }
 
@@ -132,7 +133,7 @@ export async function apiPut<T = any>(
     const res = await http.put<T>(url, data ?? {}, { headers: headers(), ...opts })
     return { ok: true, data: res.data }
   } catch (e: any) {
-    return { ok: false, message: e?.message, status: e?.status }
+    return { ok: false, message: e?.message, status: e?.status, data: e?.data, errorData: e?.data }
   }
 }
 
@@ -147,7 +148,7 @@ export async function apiGetCached<T>(url: string, ttlMs: number, opts?: AxiosRe
     try {
       return { ok: true, data: (await inFlight) as T }
     } catch (e: any) {
-      return { ok: false, message: e?.message, status: e?.status }
+      return { ok: false, message: e?.message, status: e?.status, data: e?.data, errorData: e?.data }
     }
   }
 
@@ -165,7 +166,7 @@ export async function apiGetCached<T>(url: string, ttlMs: number, opts?: AxiosRe
     return { ok: true, data }
   } catch (e: any) {
     cacheStore.delete(url)
-    return { ok: false, message: e?.message, status: e?.status }
+    return { ok: false, message: e?.message, status: e?.status, data: e?.data, errorData: e?.data }
   } finally {
     cacheInflight.delete(url)
   }
