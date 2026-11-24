@@ -1,6 +1,6 @@
 {
   "name": "smart-laundry-electron",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "SMART LAUNDRY RSJPD Harapan Kita - Electron + React",
   "main": "electron/main.js",
   "author": "RSJPD Harapan Kita",
@@ -12,13 +12,14 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "electron": "electron .",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && electron-builder --publish never"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.2",
     "@capacitor/cli": "^8.5.2",
     "@capacitor/core": "^8.5.2",
     "axios": "^1.7.2",
+    "electron-updater": "^6.8.11",
     "koffi": "^2.8.6",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -44,6 +45,13 @@
   "build": {
     "appId": "id.rsjpd.smartlaundry",
     "productName": "Smart Laundry RSJPD",
+    "artifactName": "Smart-Laundry-RSJPD-Setup-${version}.${ext}",
+    "publish": {
+      "provider": "github",
+      "owner": "it3rofficiallinen",
+      "repo": "rsjpd-smart-laundry-update",
+      "releaseType": "release"
+    },
     "directories": {
       "output": "release"
     },

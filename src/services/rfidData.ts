@@ -412,6 +412,7 @@ export async function exportReportExcel(
       headers: {
         Authorization: Config.AuthToken,
         Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Ngrok-Skip-Browser-Warning': 'true',
       },
     })
     if (!res.ok) return { ok: false, message: `Gagal mengekspor (${res.status})` }

@@ -123,6 +123,27 @@ export const Config = {
   },
 }
 
+// Pastikan alamat server & kode area yang tersimpan di file prefs Electron dimuat
+// ulang setelah aplikasi dibuka, termasuk bila localStorage kosong/race condition.
+export function hydrateConfigFromPrefs() {
+  if (typeof window === 'undefined' || !(window as any).electronApi?.app) return
+  try {
+    const appApi = (window as any).electronApi.app
+    const savedUrl = appApi.prefsGet(STORAGE_KEY_API_URL)
+    const savedArea = appApi.prefsGet(STORAGE_KEY_AREA_CODE)
+    if (savedUrl) Config.setApiBaseUrl(String(savedUrl))
+    if (savedArea) Config.setAreaCode(String(savedArea))
+  } catch {
+    // ignore; fallback tetap pakai nilai yang sudah ada
+  }
+}
+
+hydrateConfigFromPrefs()
+if (typeof window !== 'undefined') {
+  window.setTimeout(hydrateConfigFromPrefs, 100)
+  window.setTimeout(hydrateConfigFromPrefs, 500)
+}
+
 export const STATUS_META: Record<
   string,
   { label: string; color: string; bg: string; border: string }

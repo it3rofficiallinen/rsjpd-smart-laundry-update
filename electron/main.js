@@ -1,8 +1,18 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, session } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { execFile } = require('child_process')
 const rfid = require('./rfid-bridge')
+
+let autoUpdater = null
+try {
+  autoUpdater = require('electron-updater').autoUpdater
+} catch (e) {
+  autoUpdater = null
+}
+
+const UPDATE_OWNER = 'it3rofficiallinen'
+const UPDATE_REPO = 'rsjpd-smart-laundry-update'
 
 const IPC = {
   READER_STATUS: 'reader:status',
@@ -179,7 +189,38 @@ ipcMain.on('prefs:getAll', (e) => { e.returnValue = loadAppPrefs() })
 
 app.whenReady().then(() => {
   if (!isDev) Menu.setApplicationMenu(null)
+
+  // Lewati halaman peringatan gratis ngrok untuk semua request HTTP aplikasi,
+  // termasuk gambar dan fetch di luar helper API.
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ['http://*/*', 'https://*/*'] },
+    (details, callback) => {
+      callback({
+        requestHeaders: {
+          ...details.requestHeaders,
+          'Ngrok-Skip-Browser-Warning': 'true',
+        },
+      })
+    },
+  )
+
   createWindow()
+
+  if (!isDev && autoUpdater) {
+    try {
+      const prefs = loadAppPrefs()
+      const disabled = process.env.RSJPD_UPDATE_DISABLED === '1' || prefs['rsjpd.update_disabled'] === true
+      if (!disabled) {
+        const owner = process.env.RSJPD_UPDATE_OWNER || prefs['rsjpd.update_owner'] || UPDATE_OWNER
+        const repo = process.env.RSJPD_UPDATE_REPO || prefs['rsjpd.update_repo'] || UPDATE_REPO
+        autoUpdater.autoDownload = true
+        autoUpdater.setFeedURL({ provider: 'github', owner, repo, releaseType: 'release' })
+        autoUpdater.checkForUpdatesAndNotify().catch(() => {})
+      }
+    } catch (e) {
+      // Abaikan kegagalan auto-update agar aplikasi tetap jalan.
+    }
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

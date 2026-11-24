@@ -59,6 +59,9 @@ function headers(extra?: Record<string, string>): Record<string, string> {
   }
   if (Config.AuthToken) h.Authorization = Config.AuthToken
   if (Config.AreaCode) h['X-AREA-CODE'] = Config.AreaCode
+  // ngrok free menampilkan halaman peringatan untuk request non-browser.
+  // Header ini membuat tunnel meneruskan request ke Laravel, bukan ke HTML warning.
+  h['Ngrok-Skip-Browser-Warning'] = 'true'
   if (extra) Object.assign(h, extra)
   return h
 }
