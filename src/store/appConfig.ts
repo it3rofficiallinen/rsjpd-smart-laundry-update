@@ -18,6 +18,7 @@ import {
 
 export interface AppConfigStatus {
   code: string
+  slug?: string
   label: string
   readable: string
   vendor: string | null
@@ -62,7 +63,7 @@ export interface AppConfigPayload {
   vendors: any[]
   warehouses: any[]
   warehouse_statuses?: string[]
-  action_rules?: Record<string, string[]>
+  action_rules?: Record<string, { source: string[]; target: string | null }>
 }
 
 interface State {
@@ -114,6 +115,7 @@ export const useAppConfig = create<State>()(
               setStatusMetaFromServer(
                 data.statuses.map((s) => ({
                   code: s.code,
+                  slug: s.slug ?? undefined,
                   label: s.label,
                   color: s.color ?? undefined,
                 })),
@@ -275,8 +277,25 @@ export function useAppFeature() {
 }
 
 /**
- * Hook untuk membaca branding aplikasi (nama, subjudul, footer).
+ * Kode status yang reaktif terhadap config, di-resolve dari slug semantik.
+ * Mis. useStatusCode('sedang_digunakan') => 'DG' (atau kode lain dari master data).
  */
+export function useStatusCode(slug: string): string | null {
+  const config = useAppConfig((s) => s.config)
+  if (!config) return null
+  const found = config.statuses?.find((s) => s.slug === slug)
+  return found ? found.code : null
+}
+
+/**
+ * Target status untuk suatu aksi, reaktif terhadap config.
+ */
+export function useTargetStatus(action: string): string | null {
+  const config = useAppConfig((s) => s.config)
+  if (!config) return null
+  const rule = config.action_rules?.[action]
+  return rule?.target ?? null
+}
 export function useAppBranding() {
   const branding = useAppConfig((s) => s.config?.branding)
   return {

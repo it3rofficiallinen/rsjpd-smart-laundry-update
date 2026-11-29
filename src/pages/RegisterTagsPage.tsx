@@ -5,12 +5,13 @@ import { toast } from '../components/ui/toast'
 import { registerTags, searchItems, getNextNumber, getRooms } from '../services/rfidData'
 import { ItemInfo } from '../types'
 import { useAppConfig, useStatusLabel, useWarehouseStatuses } from '../store/appConfig'
+import { getStatusCodeBySlug } from '../config/config'
 
 export default function RegisterTagsPage() {
   const appConfig = useAppConfig()
   const statusLabel = useStatusLabel()
   const warehouseStatuses = useWarehouseStatuses()
-  const defaultStatus = warehouseStatuses[0] || 'GD'
+  const defaultStatus = warehouseStatuses[0] || getStatusCodeBySlug('gudang_logistik') || 'GD'
   const defaultStatusLabel = statusLabel(defaultStatus, 'Gudang')
   const [tags, setTags] = useState<TagRow[]>([])
   const [item, setItem] = useState<ItemInfo | null>(null)

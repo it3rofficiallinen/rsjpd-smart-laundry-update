@@ -23,7 +23,7 @@ import {
   useStatusLabel,
   useWarehouseStatuses,
 } from '../store/appConfig'
-import { isExcludedRoom } from '../config/config'
+import { isExcludedRoom, isStatus } from '../config/config'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 import { usePrintPrompt } from '../store/printPrompt'
 import { printItemsFromRows, printDateLabel, printMeta, metaEntry } from '../services/printData'
@@ -485,8 +485,8 @@ export default function RFIDActionPage() {
                 <Field label="Tanggal">
                   <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input" disabled />
                 </Field>
-                {selectedRegisteredStatuses.length > 0 &&
-                  selectedRegisteredStatuses.every((s) => warehouseStatuses.includes(s) || s === 'LB') && (
+                {                  selectedRegisteredStatuses.length > 0 &&
+                  selectedRegisteredStatuses.every((s) => warehouseStatuses.includes(s) || isStatus(s, 'laundry_bersih')) && (
                     <Field label="Keterangan">
                       <input value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="Catatan laundry" />
                     </Field>

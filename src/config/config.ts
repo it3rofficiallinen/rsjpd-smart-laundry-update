@@ -146,18 +146,18 @@ if (typeof window !== 'undefined') {
 
 export const STATUS_META: Record<
   string,
-  { label: string; color: string; bg: string; border: string }
+  { label: string; color: string; bg: string; border: string; slug: string }
 > = {
-  GD: { label: 'Gudang Logistik', color: '#6b7280', bg: '#f3f4f6', border: '#e5e7eb' },
-  GP: { label: 'Gudang Pusat', color: '#16a085', bg: '#ecfdf5', border: '#a7f3d0' },
-  GT: { label: 'Gudang Tokushukai', color: '#8e44ad', bg: '#f5f3ff', border: '#ddd6fe' },
-  TS: { label: 'Tersimpan', color: '#3b82f6', bg: '#eff6ff', border: '#bfdbfe' },
-  DG: { label: 'Sedang Digunakan', color: '#10b981', bg: '#ecfdf5', border: '#a7f3d0' },
-  LK: { label: 'Laundry Kotor', color: '#f59e0b', bg: '#fffbeb', border: '#fde68a' },
-  SN: { label: 'Masuk Proses Vendor Laundry', color: '#8b5cf6', bg: '#f5f3ff', border: '#ddd6fe' },
-  LB: { label: 'Masuk Laundry Bersih', color: '#06b6d4', bg: '#ecfeff', border: '#a5f3fc' },
-  CU: { label: 'Cuci Ulang', color: '#6f42c1', bg: '#f5f3ff', border: '#ddd6fe' },
-  PS: { label: 'Pemusnahan', color: '#ef4444', bg: '#fef2f2', border: '#fecaca' },
+  GD: { label: 'Gudang Logistik', color: '#6b7280', bg: '#f3f4f6', border: '#e5e7eb', slug: 'gudang_logistik' },
+  GP: { label: 'Gudang Pusat', color: '#16a085', bg: '#ecfdf5', border: '#a7f3d0', slug: 'gudang_pusat' },
+  GT: { label: 'Gudang Tokushukai', color: '#8e44ad', bg: '#f5f3ff', border: '#ddd6fe', slug: 'gudang_tokushukai' },
+  TS: { label: 'Tersimpan', color: '#3b82f6', bg: '#eff6ff', border: '#bfdbfe', slug: 'tersimpan' },
+  DG: { label: 'Sedang Digunakan', color: '#10b981', bg: '#ecfdf5', border: '#a7f3d0', slug: 'sedang_digunakan' },
+  LK: { label: 'Laundry Kotor', color: '#f59e0b', bg: '#fffbeb', border: '#fde68a', slug: 'laundry_kotor' },
+  SN: { label: 'Masuk Proses Vendor Laundry', color: '#8b5cf6', bg: '#f5f3ff', border: '#ddd6fe', slug: 'proses_vendor' },
+  LB: { label: 'Masuk Laundry Bersih', color: '#06b6d4', bg: '#ecfeff', border: '#a5f3fc', slug: 'laundry_bersih' },
+  CU: { label: 'Cuci Ulang', color: '#6f42c1', bg: '#f5f3ff', border: '#ddd6fe', slug: 'cuci_ulang' },
+  PS: { label: 'Pemusnahan', color: '#ef4444', bg: '#fef2f2', border: '#fecaca', slug: 'pemusnahan' },
 }
 
 export const DASHBOARD_CARDS = [
@@ -248,17 +248,82 @@ export function getDashboardCards(
 let serverWarehouseStatuses: string[] = []
 
 /** Aturan status sumber yang diizinkan per aksi, dari master data server. */
-let serverActionRules: Record<string, string[]> = {}
+let serverActionRules: Record<string, { source: string[]; target: string | null }> = {}
 
 export function setWarehouseStatusesFromServer(codes: string[]): void {
   serverWarehouseStatuses = codes.map((code) => String(code).toUpperCase()).filter(Boolean)
 }
 
-export function setActionRulesFromServer(rules: Record<string, string[]>): void {
+export function setActionRulesFromServer(rules: Record<string, { source: string[]; target: string | null }>): void {
   serverActionRules = {}
-  for (const [action, statuses] of Object.entries(rules || {})) {
-    serverActionRules[action] = (statuses || []).map((code) => String(code).toUpperCase())
+  for (const [action, rule] of Object.entries(rules || {})) {
+    serverActionRules[action] = {
+      source: (rule.source || []).map((code) => String(code).toUpperCase()),
+      target: rule.target ? String(rule.target).toUpperCase() : null,
+    }
   }
+}
+
+/** Slug semantik status yang dipakai sebelum konfigurasi server termuat. */
+const FALLBACK_SLUG_TO_CODE: Record<string, string> = {
+  gudang_logistik: 'GD',
+  gudang_pusat: 'GP',
+  gudang_tokushukai: 'GT',
+  tersimpan: 'TS',
+  sedang_digunakan: 'DG',
+  laundry_kotor: 'LK',
+  proses_vendor: 'SN',
+  laundry_bersih: 'LB',
+  pemusnahan: 'PS',
+  cuci_ulang: 'CU',
+}
+
+/** Target status per aksi sebelum konfigurasi server termuat. */
+const FALLBACK_TARGET_STATUS: Record<string, string | null> = {
+  'storage-in': 'TS',
+  'storage-out': 'DG',
+  'laundry-in': 'LK',
+  'laundry-out': 'SN',
+  'vendor-complete': 'LB',
+  'rewash': 'LB',
+  pemusnahan: 'PS',
+  'warehouse-transfer': null,
+  'kirim-kembali': 'DG',
+  'kirim-vendor': 'SN',
+}
+
+/** Kode status berdasarkan slug semantik (mis. "sedang_digunakan" => "DG"). */
+export function getStatusCodeBySlug(slug: string | null | undefined): string | null {
+  if (!slug) return null
+  const found = Object.entries(STATUS_META).find(([, meta]) => meta.slug === slug)
+  if (found) return found[0]
+  return FALLBACK_SLUG_TO_CODE[slug] ?? null
+}
+
+/** Slug semantik berdasarkan kode status (mis. "DG" => "sedang_digunakan"). */
+export function getStatusSlug(code: string | null | undefined): string | null {
+  if (!code) return null
+  const found = Object.entries(STATUS_META).find(([c]) => c.toUpperCase() === String(code).toUpperCase())
+  if (found) return found[1].slug ?? null
+  for (const [slug, c] of Object.entries(FALLBACK_SLUG_TO_CODE)) {
+    if (c === String(code).toUpperCase()) return slug
+  }
+  return null
+}
+
+/** Target status untuk suatu aksi (status yang di-set setelah aksi berhasil). */
+export function getTargetStatus(action: string | null | undefined): string | null {
+  if (!action) return null
+  const rule = serverActionRules[action]
+  if (rule && rule.target !== undefined) return rule.target
+  return FALLBACK_TARGET_STATUS[action] ?? null
+}
+
+/** Cek apakah status sama dengan kode yang di-resolve dari slug. */
+export function isStatus(status: string | null | undefined, slug: string | null | undefined): boolean {
+  if (!status || !slug) return false
+  const code = getStatusCodeBySlug(slug)
+  return code ? String(status).toUpperCase() === String(code).toUpperCase() : false
 }
 
 const FALLBACK_WAREHOUSE_STATUSES = ['GD', 'GP', 'GT']
@@ -280,40 +345,40 @@ export function isWarehouseStatus(code: string | null | undefined): boolean {
  * Cek apakah sebuah status sumber diizinkan untuk suatu aksi.
  * Fallback hanya dipakai sebelum konfigurasi server termuat.
  */
-const FALLBACK_ACTION_RULES: Record<string, string[]> = {
-  'storage-in': ['GD', 'GP', 'GT', 'LB', 'TS'],
-  'storage-out': ['GD', 'GP', 'GT', 'LB', 'TS'],
-  'laundry-in': ['GD', 'GP', 'GT', 'DG', 'LB', 'TS'],
-  'laundry-out': ['LK'],
-  'vendor-complete': ['SN', 'CU'],
-  'rewash': ['LB', 'TS'],
-  'pemusnahan': ['GD', 'GP', 'GT', 'DG', 'LK', 'SN', 'LB', 'TS'],
-  'warehouse-transfer': ['GD', 'GP', 'GT', 'LB', 'TS'],
+const FALLBACK_ACTION_RULES: Record<string, { source: string[]; target: string | null }> = {
+  'storage-in': { source: ['GD', 'GP', 'GT', 'LB', 'TS'], target: 'TS' },
+  'storage-out': { source: ['GD', 'GP', 'GT', 'LB', 'TS'], target: 'DG' },
+  'laundry-in': { source: ['GD', 'GP', 'GT', 'DG', 'LB', 'TS'], target: 'LK' },
+  'laundry-out': { source: ['LK'], target: 'SN' },
+  'vendor-complete': { source: ['SN', 'CU'], target: 'LB' },
+  'rewash': { source: ['LB', 'TS'], target: 'LB' },
+  pemusnahan: { source: ['GD', 'GP', 'GT', 'DG', 'LK', 'SN', 'LB', 'TS'], target: 'PS' },
+  'warehouse-transfer': { source: ['GD', 'GP', 'GT', 'LB', 'TS'], target: null },
 }
 
-export function effectiveActionRules(rules?: Record<string, string[]> | null): Record<string, string[]> {
+export function effectiveActionRules(rules?: Record<string, { source: string[]; target: string | null }> | null): Record<string, { source: string[]; target: string | null }> {
   return rules && Object.keys(rules).length ? rules : FALLBACK_ACTION_RULES
 }
 
 export function isActionAllowedFrom(
-  rules: Record<string, string[]> | null | undefined,
+  rules: Record<string, { source: string[]; target: string | null }> | null | undefined,
   action: string,
   status: string | null | undefined,
 ): boolean {
   if (!status) return false
   const active = effectiveActionRules(rules)
   const key = Object.keys(active).find((item) => item.toLowerCase() === action.toLowerCase())
-  return key ? active[key].includes(String(status).toUpperCase()) : false
+  return key ? active[key].source.includes(String(status).toUpperCase()) : false
 }
 
 export function isActionAllowed(action: string, status: string | null | undefined): boolean {
   return isActionAllowedFrom(serverActionRules, action, status)
 }
 
-export function allowedStatusesFrom(rules: Record<string, string[]> | null | undefined, action: string): string[] {
+export function allowedStatusesFrom(rules: Record<string, { source: string[]; target: string | null }> | null | undefined, action: string): string[] {
   const active = effectiveActionRules(rules)
   const key = Object.keys(active).find((item) => item.toLowerCase() === action.toLowerCase())
-  return key ? active[key] : []
+  return key ? active[key].source : []
 }
 
 export function allowedStatusesFor(action: string): string[] {

@@ -5,6 +5,7 @@ import { Spinner, EmptyState } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { useAuth } from '../store/auth'
 import { useStatusLabel, useWarehouseStatuses } from '../store/appConfig'
+import { isStatus } from '../config/config'
 import { formatDate, formatDateTime } from '../services/auth'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 import { usePrintPrompt } from '../store/printPrompt'
@@ -106,7 +107,7 @@ export default function RoomDetailPage() {
   }
 
   // --- Kirim ke Laundry Kotor ---
-  const canLaundry = (t: any) => t?.statusItem_id === 'DG' || warehouseStatuses.includes(t?.statusItem_id)
+  const canLaundry = (t: any) => isStatus(t?.statusItem_id, 'sedang_digunakan') || warehouseStatuses.includes(t?.statusItem_id)
   const selectableTags = tags.filter(canLaundry)
   const selectedTags = selectableTags.filter((t) => selTags.has(t.tag_id))
   const allSelected = selectableTags.length > 0 && selectableTags.every((t) => selTags.has(t.tag_id))

@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback, useRef, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getDashboard, getRoomRecapAll, getStatusDetail } from '../services/rfidData'
-import { getStatusMeta, isExcludedRoom, isWarehouseStatus } from '../config/config'
+import { getStatusMeta, getStatusCodeBySlug, getStatusSlug, isExcludedRoom, isWarehouseStatus, isStatus } from '../config/config'
 import { Spinner } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import RfidReaderService from '../services/rfid'
 import { useAuth } from '../store/auth'
-import { useAppConfig, useDashboardCards } from '../store/appConfig'
+import { useAppConfig, useDashboardCards, useStatusCode } from '../store/appConfig'
 import { formatDate } from '../services/auth'
 import { formatDuration } from '../utils/format'
 
@@ -74,10 +74,8 @@ interface LongestGroup {
 }
 
 const WARN_HOURS: Record<string, number> = { DG: 72, LK: 48, SN: 168, LB: 72 }
-const LONGEST_STATUS_CODES = ['DG', 'LK', 'SN', 'LB']
 
-function buildLongest(responses: { ok: boolean; data?: any }[]): LongestGroup[] {
-  const codes = LONGEST_STATUS_CODES
+function buildLongest(responses: { ok: boolean; data?: any }[], codes: string[]): LongestGroup[] {
   const items: LongestGroup[] = []
   responses.forEach((res, idx) => {
     const code = codes[idx]
@@ -166,13 +164,17 @@ export default function DashboardPage() {
   // Hanya ambil top-N terlama per status agar payload ringan.
   const fetchLongest = useCallback(async () => {
     if (!longestLoadedRef.current) setLongestLoading(true)
+    const codeDg = getStatusCodeBySlug('sedang_digunakan') ?? 'DG'
+    const codeLk = getStatusCodeBySlug('laundry_kotor') ?? 'LK'
+    const codeSn = getStatusCodeBySlug('proses_vendor') ?? 'SN'
+    const codeLb = getStatusCodeBySlug('laundry_bersih') ?? 'LB'
     const [dg, lk, sn, lb] = await Promise.all([
-      getStatusDetail('DG', { limit: 100, sort: 'hours' }),
-      getStatusDetail('LK', { limit: 100, sort: 'hours' }),
-      getStatusDetail('SN', { limit: 100, sort: 'hours' }),
-      getStatusDetail('LB', { limit: 100, sort: 'hours' }),
+      getStatusDetail(codeDg, { limit: 100, sort: 'hours' }),
+      getStatusDetail(codeLk, { limit: 100, sort: 'hours' }),
+      getStatusDetail(codeSn, { limit: 100, sort: 'hours' }),
+      getStatusDetail(codeLb, { limit: 100, sort: 'hours' }),
     ])
-    const rows = buildLongest([dg, lk, sn, lb])
+    const rows = buildLongest([dg, lk, sn, lb], [codeDg, codeLk, codeSn, codeLb])
     setLongest(rows)
     if (rows.length !== prevLongestLenRef.current) {
       prevLongestLenRef.current = rows.length
@@ -282,7 +284,7 @@ export default function DashboardPage() {
             {dashboardCards.map((card, i) => (
               <div
                 key={card.code}
-                onClick={() => navigate(card.code === 'DG' ? '/rooms' : `/status/${card.code}`)}
+                onClick={() => isStatus(card.code, 'sedang_digunakan') ? navigate('/rooms') : navigate(`/status/${card.code}`)}
                 className="card p-5 cursor-pointer transition-all duration-200 hover:shadow-card-hover hover:-translate-y-0.5 animate-fade-in-up"
                 style={{ animationDelay: `${i * 50}ms`, borderLeft: `4px solid ${card.bg}` }}
               >
@@ -566,53 +568,57 @@ export default function DashboardPage() {
 }
 
 function IconSwatch({ code }: { code: string }) {
-  switch (code) {
-    case 'TS':
-      return (
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10" />
-        </svg>
-      )
-    case 'DG':
-      return (
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707" />
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 8a4 4 0 100 8 4 4 0 000-8z" />
-        </svg>
-      )
-    case 'LK':
-      return (
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M9.75 11L9.75 21m0 0L5.25 16.5M9.75 21L14.25 16.5M11.25 3h-.375c-.621 0-1.125.504-1.125 1.125v2.25H4.5v-2.25c0-.621.504-1.125 1.125-1.125h2.25m5.75 0h.375c.621 0 1.125.504 1.125 1.125v2.25H19.5V3.75c0-.621-.504-1.125-1.125-1.125h-1.125M12 4.5V3" />
-        </svg>
-      )
-    case 'SN':
-      return (
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636" />
-          <circle cx="12" cy="12" r="4" />
-        </svg>
-      )
-    case 'LB':
-      return (
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-        </svg>
-      )
-    case 'PS':
-      return (
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" />
-        </svg>
-      )
-    default:
-      if (isWarehouseStatus(code)) {
-        return (
-          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M9 11.25h6M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
-          </svg>
-        )
-      }
-      return null
+  const slug = getStatusSlug(code)
+  if (slug === 'tersimpan') {
+    return (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10" />
+      </svg>
+    )
   }
+  if (slug === 'sedang_digunakan') {
+    return (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 8a4 4 0 100 8 4 4 0 000-8z" />
+      </svg>
+    )
+  }
+  if (slug === 'laundry_kotor') {
+    return (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9.75 11L9.75 21m0 0L5.25 16.5M9.75 21L14.25 16.5M11.25 3h-.375c-.621 0-1.125.504-1.125 1.125v2.25H4.5v-2.25c0-.621.504-1.125 1.125-1.125h2.25m5.75 0h.375c.621 0 1.125.504-1.125 1.125v2.25H19.5V3.75c0-.621-.504-1.125-1.125-1.125h-1.125M12 4.5V3" />
+      </svg>
+    )
+  }
+  if (slug === 'proses_vendor') {
+    return (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636" />
+        <circle cx="12" cy="12" r="4" />
+      </svg>
+    )
+  }
+  if (slug === 'laundry_bersih') {
+    return (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+      </svg>
+    )
+  }
+  if (slug === 'pemusnahan') {
+    return (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" />
+      </svg>
+    )
+  }
+  if (isWarehouseStatus(code)) {
+    return (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M9 11.25h6M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
+      </svg>
+    )
+  }
+  return null
 }

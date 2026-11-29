@@ -4,6 +4,7 @@ import { toast } from '../ui/toast'
 import { registerTags, searchItems, getNextNumber, getRooms } from '../../services/rfidData'
 import { ItemInfo } from '../../types'
 import { useStatusLabel, useWarehouseStatuses } from '../../store/appConfig'
+import { getStatusCodeBySlug } from '../../config/config'
 
 interface RegisterTagsModalProps {
   open: boolean
@@ -15,7 +16,7 @@ interface RegisterTagsModalProps {
 export default function RegisterTagsModal({ open, tagIds, onClose, onRegistered }: RegisterTagsModalProps) {
   const statusLabel = useStatusLabel()
   const warehouseStatuses = useWarehouseStatuses()
-  const defaultStatus = warehouseStatuses[0] || 'GD'
+  const defaultStatus = warehouseStatuses[0] || getStatusCodeBySlug('gudang_logistik') || 'GD'
   const defaultStatusLabel = statusLabel(defaultStatus, 'Gudang')
   const [item, setItem] = useState<ItemInfo | null>(null)
   const [itemQuery, setItemQuery] = useState('')
