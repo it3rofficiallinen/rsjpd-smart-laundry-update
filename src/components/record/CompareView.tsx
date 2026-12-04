@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { getReportCompare, getCompareTimeline, getRooms, exportReportExcel } from '../../services/rfidData'
 import { toast } from '../ui/toast'
 import { Spinner, EmptyState, Modal } from '../ui/badges'
-import { formatTanggalWaktuId } from '../../utils/format'
+import { formatItemLabel, formatTanggalWaktuId } from '../../utils/format'
 
 export type TagRow = {
   tag_id: string
@@ -100,9 +100,7 @@ export function fmtCompareDate(d: string | null | undefined): string {
 }
 
 function itemLabel(t: TagRow): string {
-  const s = [t.part, t.item_name, t.material, t.size].filter(Boolean)
-  if (t.number) s.push(`No.${t.number}`)
-  return s.join('-') || 'Item'
+  return formatItemLabel(t) || 'Item'
 }
 
 function duration(aDate?: string | null, aTime?: string | null, bDate?: string | null, bTime?: string | null): string {

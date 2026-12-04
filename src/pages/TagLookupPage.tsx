@@ -7,6 +7,7 @@ import { toast } from '../components/ui/toast'
 import { usePrintPrompt } from '../store/printPrompt'
 import { printItemsFromRows, printDateLabel, printMeta, metaEntry } from '../services/printData'
 import { useAppConfig } from '../store/appConfig'
+import { formatItemLabel } from '../utils/format'
 
 export default function TagLookupPage() {
   const [tags, setTags] = useState<TagRow[]>([])
@@ -109,12 +110,9 @@ export default function TagLookupPage() {
                   <div>
                     <p className="font-mono text-xs font-semibold text-gray-800">{epc.toLowerCase()}</p>
                     <p className="text-sm text-gray-700 mt-0.5 font-medium">
-                      {item.readable || 'Barang tidak ditemukan'}
-                      {item.part && <span className="text-gray-400 text-xs"> · {item.part}</span>}
-                      {item.size && <span className="text-gray-400 text-xs"> · {item.size}</span>}
+                      {formatItemLabel({ ...item, number: t.number ?? item.number }) || 'Barang tidak ditemukan'}
                     </p>
                     <p className="text-xs text-gray-400 mt-0.5">
-                      {t.number && <>Number: <span className="font-medium">{t.number}</span> · </>}
                       {t.room?.room && <>Ruang: <span className="font-medium">{t.room.room}</span> · </>}
                       {t.washing !== undefined && <>Washing: <span className="font-medium">{t.washing}×</span></>}
                     </p>

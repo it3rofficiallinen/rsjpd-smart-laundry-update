@@ -53,3 +53,21 @@ export function formatTanggalWaktuId(input?: string | number | Date): string {
   const mm = String(d.getMinutes()).padStart(2, '0')
   return `${formatTanggalId(d)} ${hh}:${mm}`
 }
+
+/**
+ * Label nama barang untuk baris/tag RFID.
+ * Urutan: part, readable (nama barang), size, number.
+ * `number` diambil dari tagid_itemtagid.number pada respons API.
+ */
+export function formatItemLabel(item: {
+  part?: string | null
+  readable?: string | null
+  item_name?: string | null
+  size?: string | null
+  number?: string | number | null
+}): string {
+  return [item.part, item.readable ?? item.item_name, item.size, item.number]
+    .map((v) => (v === undefined || v === null ? '' : String(v).trim()))
+    .filter(Boolean)
+    .join(' ')
+}

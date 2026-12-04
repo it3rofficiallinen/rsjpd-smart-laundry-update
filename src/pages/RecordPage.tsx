@@ -19,6 +19,7 @@ import { BarTrend, CHART_COLORS, DonutChart } from '../components/record/RecordC
 import CompareView from '../components/record/CompareView'
 import KartuKendaliView from '../components/record/KartuKendaliView'
 import { useLaundryVendorName, useStatusLabel, useAppConfig } from '../store/appConfig'
+import { formatItemLabel } from '../utils/format'
 
 const TABS = [
   { key: 'barang', label: 'Barang' },
@@ -51,9 +52,7 @@ function jam(r: any): string {
 }
 
 function tagLabel(r: any): string {
-  const s = [r.part, r.readable, r.material, r.size].filter(Boolean)
-  if (r.number) s.push(`No.${r.number}`)
-  return s.join('-') || String(r.itemtagid_id || r.tag_id || 'Item')
+  return formatItemLabel(r) || String(r.itemtagid_id || r.tag_id || 'Item')
 }
 
 function Card({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }) {

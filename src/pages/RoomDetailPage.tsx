@@ -10,6 +10,7 @@ import { formatDate, formatDateTime } from '../services/auth'
 import OfficerPinSelect, { VerifiedOfficer } from '../components/ui/OfficerPinSelect'
 import { usePrintPrompt } from '../store/printPrompt'
 import { printItemsFromRows, printDateLabel, printMeta, metaEntry } from '../services/printData'
+import { formatItemLabel } from '../utils/format'
 import {
   ResponsiveContainer,
   PieChart,
@@ -324,9 +325,8 @@ export default function RoomDetailPage() {
                         <td className="table-cell font-mono text-xs">{t.tag_id?.toLowerCase()}</td>
                         <td className="table-cell">
                           <span className="font-medium text-gray-800">
-                            {[t.item_name, t.part, t.size].filter(Boolean).join(' ') || '-'}
+                            {formatItemLabel(t) || '-'}
                           </span>
-                          {t.number && <span className="text-gray-400 text-xs"> · No.{t.number}</span>}
                         </td>
                         <td className="table-cell text-center">
                           <span className="text-[11px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 font-medium">

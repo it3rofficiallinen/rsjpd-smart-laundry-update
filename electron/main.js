@@ -213,9 +213,42 @@ app.whenReady().then(() => {
       if (!disabled) {
         const owner = process.env.RSJPD_UPDATE_OWNER || prefs['rsjpd.update_owner'] || UPDATE_OWNER
         const repo = process.env.RSJPD_UPDATE_REPO || prefs['rsjpd.update_repo'] || UPDATE_REPO
+        const logUpdate = (msg) => {
+          try {
+            const line = `[${new Date().toISOString()}] ${msg}\n`
+            require('fs').appendFileSync(path.join(app.getPath('userData'), 'update.log'), line)
+          } catch {}
+        }
+        autoUpdater.logger = {
+          info: (m) => logUpdate(`INFO ${m}`),
+          warn: (m) => logUpdate(`WARN ${m}`),
+          error: (m) => logUpdate(`ERROR ${m}`),
+          debug: (m) => logUpdate(`DEBUG ${m}`),
+        }
+        let sawUpdate = false
+        autoUpdater.on('update-available', (info) => {
+          sawUpdate = true
+          logUpdate(`Update tersedia: ${info && info.version}`)
+        })
+        autoUpdater.on('update-downloaded', (info) => {
+          logUpdate(`Update terunduh: ${info && info.version}`)
+        })
+        autoUpdater.on('error', (err) => {
+          logUpdate(`Gagal update: ${err && (err.stack || err.message || err)}`)
+          if (sawUpdate) {
+            try {
+              dialog.showErrorBox(
+                'Update gagal',
+                'Terjadi masalah saat memperbarui aplikasi.\n\n' +
+                  String((err && (err.message || err)) || '') +
+                  '\n\nSilakan tutup aplikasi lalu jalankan installer terbaru secara manual.',
+              )
+            } catch {}
+          }
+        })
         autoUpdater.autoDownload = true
         autoUpdater.setFeedURL({ provider: 'github', owner, repo, releaseType: 'release' })
-        autoUpdater.checkForUpdatesAndNotify().catch(() => {})
+        autoUpdater.checkForUpdatesAndNotify().catch((e) => logUpdate(`checkForUpdatesAndNotify gagal: ${e && (e.message || e)}`))
       }
     } catch (e) {
       // Abaikan kegagalan auto-update agar aplikasi tetap jalan.

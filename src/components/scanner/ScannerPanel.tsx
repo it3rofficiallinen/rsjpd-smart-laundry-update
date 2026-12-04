@@ -6,6 +6,7 @@ import { checkTags } from '../../services/rfidData'
 import { Spinner } from '../ui/badges'
 import { toast } from '../ui/toast'
 import { useScanDraft } from '../../store/scanDraft'
+import { formatItemLabel } from '../../utils/format'
 
 export type ScanMode = 'EPC' | 'TID' | 'FastID' | 'Mix'
 
@@ -526,7 +527,7 @@ const roomNames = Array.from(
               ) : (
                 visibleRows.map((row, i) => {
                   const itemLabel =
-                    [row.item_name, row.part, row.size].filter(Boolean).join(' ') ||
+                    formatItemLabel(row) ||
                     (row.registered === true ? 'Barang terdaftar' : 'Belum terdaftar')
                   const roomLabel = row.room_name || (row.registered === false ? 'Belum terdaftar' : '-')
                   const antennaLabel = row.antenna ? `Ant ${row.antenna}` : '-'
