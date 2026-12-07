@@ -1,6 +1,6 @@
 {
   "name": "smart-laundry-electron",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "SMART LAUNDRY RSJPD Harapan Kita - Electron + React",
   "main": "electron/main.js",
   "author": "RSJPD Harapan Kita",

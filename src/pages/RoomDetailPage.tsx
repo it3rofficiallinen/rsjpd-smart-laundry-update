@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { getRoomDetailFull, adminUpdateRoom, doLaundryIn } from '../services/rfidData'
+import { getRoomDetailFull, adminUpdateRoom, doLaundryIn, getReportCompare } from '../services/rfidData'
 import { Spinner, EmptyState } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import { useAuth } from '../store/auth'
@@ -42,6 +42,13 @@ function gbyDate(data: any[], field: string, countField: string): { date: string
     .reverse()
 }
 
+function reconStatusOf(sent: number, returned: number) {
+  if (!sent) return { key: 'secondary', label: '—' }
+  if (returned >= sent) return { key: 'success', label: 'Lunas' }
+  if (returned > 0) return { key: 'warning', label: 'Sebagian' }
+  return { key: 'danger', label: 'Menunggu' }
+}
+
 export default function RoomDetailPage() {
   const { roomId } = useParams()
   const navigate = useNavigate()
@@ -53,6 +60,7 @@ export default function RoomDetailPage() {
   const [itemByDate, setItemByDate] = useState<any[]>([])
   const [usings, setUsings] = useState<any[]>([])
   const [laundries, setLaundries] = useState<any[]>([])
+  const [recon, setRecon] = useState<any>(null)
 
   // Admin state
   const { isAdmin } = useAuth()
@@ -83,6 +91,11 @@ export default function RoomDetailPage() {
       setItemByDate(res.data.item_by_date || [])
       setUsings(res.data.usings || [])
       setLaundries(res.data.laundries || [])
+
+      const reconTo = new Date().toISOString().slice(0, 10)
+      const reconFrom = new Date(Date.now() - (30 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10)
+      const reconRes = await getReportCompare({ from: reconFrom, to: reconTo, room_id: id })
+      setRecon(reconRes.ok ? reconRes.data?.data?.[0] ?? null : null)
     } else {
       toast.error(res.message || 'Gagal memuat detail ruangan')
     }
@@ -199,6 +212,36 @@ export default function RoomDetailPage() {
   const totalUsing = usings.reduce((a, u) => a + (parseInt(u.count, 10) || 0), 0)
   const totalLaundry = laundries.reduce((a, l) => a + (parseInt(l.count, 10) || 0), 0)
   const totalWeight = laundries.reduce((a, l) => a + (parseFloat(l.weight) || 0), 0)
+  const reconGroups = recon?.groups ?? []
+  const reconSentTotal = (recon?.total_sent as number) || 0
+  const reconReturnedTotal = (recon?.total_returned as number) || 0
+  const reconStillTotal = (recon?.total_still as number) || 0
+  const reconInUseCount = (recon?.current_count as number) || 0
+
+  const printReconBatch = (g: any) => {
+    const rows = (g?.sent ?? []).map((t: any) => ({
+      epc: t.tag_id,
+      item_name: t.item_name,
+      part: t.part,
+      size: t.size,
+      number: t.number,
+      washing: t.washing,
+      registered: true,
+      status_readable: t.status_readable,
+      status_code: t.statusItem_id,
+    }))
+    requestPrint({
+      title: 'Rekonsiliasi Kirim / Kembali',
+      note: `Tanggal: ${fmtDate(g?.date)}`,
+      meta: printMeta([
+        metaEntry('Tanggal', g?.date),
+        metaEntry('Dikirim', g?.sent_count),
+        metaEntry('Kembali', g?.returned_count),
+        metaEntry('Sisa', g?.still_count),
+      ]),
+      items: printItemsFromRows(rows),
+    })
+  }
 
   return (
     <div className="space-y-5 animate-fade-in">
@@ -482,6 +525,75 @@ export default function RoomDetailPage() {
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+          {/* Rekonsiliasi Kirim / Kembali */}
+          <div className="card overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3 flex-wrap">
+              <h3 className="font-semibold text-gray-800 flex items-center">
+                <i className="bi bi-arrow-left-right me-2 text-success"></i> Rekonsiliasi Kirim / Kembali
+                <span className="badge bg-light text-dark border ms-2">30 hari terakhir</span>
+              </h3>
+            </div>
+            <div className="p-4">
+              {!recon || reconGroups.length === 0 ? (
+                <div className="text-center text-sm text-gray-400 py-8">Belum ada pengiriman ke ruangan ini dalam 30 hari terakhir.</div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+                    <div className="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                      <p className="text-[11px] uppercase tracking-wide font-semibold text-gray-400">Dikirim</p>
+                      <p className="text-2xl font-bold text-gray-800 mt-1 tabular-nums">{reconSentTotal}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                      <p className="text-[11px] uppercase tracking-wide font-semibold text-gray-400">Kembali</p>
+                      <p className="text-2xl font-bold text-emerald-600 mt-1 tabular-nums">{reconReturnedTotal}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                      <p className="text-[11px] uppercase tracking-wide font-semibold text-gray-400">Sisa / Dipakai</p>
+                      <p className="text-2xl font-bold text-red-600 mt-1 tabular-nums">{reconStillTotal}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                      <p className="text-[11px] uppercase tracking-wide font-semibold text-gray-400">Sedang di Ruangan</p>
+                      <p className="text-2xl font-bold text-primary mt-1 tabular-nums">{reconInUseCount}</p>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px]">
+                      <thead>
+                        <tr className="bg-gray-50 border-b border-gray-200">
+                          <th className="table-header">Tanggal Kirim</th>
+                          <th className="table-header text-center">Dikirim</th>
+                          <th className="table-header text-center">Kembali</th>
+                          <th className="table-header text-center">Sisa</th>
+                          <th className="table-header text-center">Status</th>
+                          <th className="table-header text-center">Cetak</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {reconGroups.map((g: any, i: number) => {
+                          const st = reconStatusOf((g?.sent_count as number) || 0, (g?.returned_count as number) || 0)
+                          return (
+                            <tr key={i} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                              <td className="table-cell">{fmtDate(g?.date)}</td>
+                              <td className="table-cell text-center">{(g?.sent_count as number) || 0}</td>
+                              <td className="table-cell text-center text-emerald-600">{(g?.returned_count as number) || 0}</td>
+                              <td className="table-cell text-center text-red-600">{(g?.still_count as number) || 0}</td>
+                              <td className="table-cell text-center">
+                                <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${st.key === 'success' ? 'bg-emerald-50 text-emerald-600' : st.key === 'warning' ? 'bg-amber-50 text-amber-600' : st.key === 'danger' ? 'bg-red-50 text-red-600' : 'bg-gray-100 text-gray-600'}`}>{st.label}</span>
+                              </td>
+                              <td className="table-cell text-center">
+                                <button onClick={() => printReconBatch(g)} className="btn btn-sm btn-outline-secondary">Cetak</button>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </>
