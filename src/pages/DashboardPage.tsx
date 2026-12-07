@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback, useRef, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getDashboard, getRoomRecapAll, getStatusDetail } from '../services/rfidData'
+import { getDashboard, getRoomRecapAll, getStatusDetail, getDashboardAlerts, DashboardAlertItem } from '../services/rfidData'
 import { getStatusMeta, getStatusCodeBySlug, getStatusSlug, isExcludedRoom, isWarehouseStatus, isStatus } from '../config/config'
-import { Spinner } from '../components/ui/badges'
+import { Spinner, Modal } from '../components/ui/badges'
 import { toast } from '../components/ui/toast'
 import RfidReaderService from '../services/rfid'
 import { useAuth } from '../store/auth'
-import { useAppConfig, useDashboardCards, useStatusCode } from '../store/appConfig'
+import { useAppConfig, useDashboardCards, useStatusCode, AppConfigRingtone } from '../store/appConfig'
 import { formatDate } from '../services/auth'
 import { formatDuration } from '../utils/format'
 
@@ -114,6 +114,70 @@ function buildLongest(responses: { ok: boolean; data?: any }[], codes: string[])
   return Object.values(grouped).sort((a, b) => b.hours - a.hours).slice(0, 8)
 }
 
+type DashboardAlertType = 'vendor' | 'rewash' | 'clean'
+
+interface AlertQueueItem {
+  type: DashboardAlertType
+  items: DashboardAlertItem[]
+}
+
+const FALLBACK_RINGTONE: AppConfigRingtone = {
+  label: 'Chime',
+  group: 'Pendek',
+  type: 'sine',
+  gain: 0.09,
+  notes: [
+    [880, 0, 0.2],
+    [1174.66, 0.12, 0.2],
+    [1567.98, 0.24, 0.26],
+  ],
+}
+
+/**
+ * Memainkan nada dering yang dipilih admin di /settings/alerts.
+ */
+function playNotifTone(toneKey?: string, library?: Record<string, AppConfigRingtone>) {
+  if (typeof window === 'undefined') return
+  const tone = (toneKey && library?.[toneKey]) || FALLBACK_RINGTONE
+
+  try {
+    const Ctor = window.AudioContext || (window as any).webkitAudioContext
+    if (!Ctor) return
+    const ctx: AudioContext = new Ctor()
+    let total = 0
+
+    tone.notes.forEach(([freq, offset, duration, endFreq]) => {
+      const start = ctx.currentTime + Math.max(0, Number(offset) || 0)
+      const dur = Math.max(0.05, Number(duration) || 0.2)
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+
+      osc.type = (tone.type || 'sine') as OscillatorType
+      osc.frequency.setValueAtTime(Number(freq) || 880, start)
+      if (endFreq) {
+        osc.frequency.exponentialRampToValueAtTime(Number(endFreq) || 880, start + dur)
+      }
+
+      gain.gain.setValueAtTime(0.0001, start)
+      gain.gain.linearRampToValueAtTime(tone.gain || 0.09, start + 0.012)
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur)
+
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(start)
+      osc.stop(start + dur + 0.02)
+
+      total = Math.max(total, Number(offset) + dur)
+    })
+
+    window.setTimeout(() => {
+      ctx.close().catch(() => undefined)
+    }, (total + 0.5) * 1000)
+  } catch {
+    // Audio tidak tersedia / diblokir: abaikan agar dashboard tetap jalan.
+  }
+}
+
 export default function DashboardPage() {
   const [stats, setStats] = useState<Record<string, number>>({})
   const [label, setLabel] = useState<Record<string, string>>({})
@@ -137,6 +201,13 @@ export default function DashboardPage() {
   const longestLoadedRef = useRef(false)
   const prevLongestLenRef = useRef(0)
   const prevRoomsLenRef = useRef(0)
+  const alertsShownRef = useRef(false)
+  const [alertQueue, setAlertQueue] = useState<AlertQueueItem[]>([])
+
+  const playNotification = useCallback(() => {
+    const cfg = useAppConfig.getState().config
+    playNotifTone(cfg?.ringtone, cfg?.ringtones)
+  }, [])
 
   const fetchData = useCallback(async () => {
     const [dashRes, roomsRes] = await Promise.all([getDashboard(), getRoomRecapAll()])
@@ -184,9 +255,29 @@ export default function DashboardPage() {
     setLongestLoading(false)
   }, [])
 
+  // Popup notifikasi dashboard: proses vendor → cuci ulang → laundry bersih.
+  // Server sudah menyaring tipe yang dinonaktifkan lewat Pengaturan Alert.
+  const fetchAlerts = useCallback(async () => {
+    if (alertsShownRef.current) return
+    const res = await getDashboardAlerts()
+    if (!res.ok || !res.data || alertsShownRef.current) return
+
+    const queue: AlertQueueItem[] = []
+    if (res.data.vendor?.length) queue.push({ type: 'vendor', items: res.data.vendor })
+    if (res.data.rewash?.length) queue.push({ type: 'rewash', items: res.data.rewash })
+    if (res.data.clean?.length) queue.push({ type: 'clean', items: res.data.clean })
+    if (!queue.length) return
+
+    alertsShownRef.current = true
+    setAlertQueue(queue)
+    playNotification()
+    window.setTimeout(playNotification, 700)
+  }, [playNotification])
+
   useEffect(() => {
     fetchData().finally(() => setLoading(false))
     fetchLongest()
+    fetchAlerts()
 
     // Auto-refresh agar dashboard terasa realtime:
     // - statistik & rekap ruangan tiap 20s
@@ -197,6 +288,7 @@ export default function DashboardPage() {
     const onFocus = () => {
       fetchData()
       fetchLongest()
+      fetchAlerts()
     }
     window.addEventListener('focus', onFocus)
     return () => {
@@ -204,7 +296,7 @@ export default function DashboardPage() {
       clearInterval(longestTimer)
       window.removeEventListener('focus', onFocus)
     }
-  }, [fetchData, fetchLongest])
+  }, [fetchData, fetchLongest, fetchAlerts])
 
   useEffect(() => {
     const c = setInterval(() => setClock(new Date()), 1000)
@@ -255,8 +347,115 @@ export default function DashboardPage() {
   const safeLongestPage = Math.min(longestPage, longestPageCount)
   const longestPageItems = filteredLongest.slice((safeLongestPage - 1) * LONGEST_PAGE_SIZE, safeLongestPage * LONGEST_PAGE_SIZE)
 
+  const activeAlert = alertQueue[0]
+  const closeActiveAlert = () => setAlertQueue((prev) => prev.slice(1))
+
+  const alertMeta = (type: DashboardAlertType) => {
+    if (type === 'vendor') {
+      return {
+        title: 'Proses Vendor Menumpuk!',
+        subtitle: 'Item sudah lebih dari 24 jam di proses vendor.',
+        accent: '#f59e0b',
+        target: `/status/${getStatusCodeBySlug('proses_vendor') ?? 'SN'}`,
+      }
+    }
+    if (type === 'rewash') {
+      return {
+        title: 'Cuci Ulang Menumpuk!',
+        subtitle: 'Item cuci ulang belum selesai diproses.',
+        accent: '#8b5cf6',
+        target: '/rewash',
+      }
+    }
+    return {
+      title: 'Laundry Bersih Stagnan!',
+      subtitle: 'Item menunggu lebih dari 24 jam di Laundry Bersih.',
+      accent: '#0ea5e9',
+      target: '/laundry/bersih',
+    }
+  }
+
+  const alertSummary = (type: DashboardAlertType, items: DashboardAlertItem[]) => {
+    if (type === 'clean') return `${items.length} item menunggu lebih dari 24 jam di Laundry Bersih.`
+    const field = type === 'vendor' ? 'total_at_Vendor' : 'total_at_rewash'
+    const total = items.reduce((sum, item) => sum + (Number(item[field]) || 0), 0)
+    return type === 'vendor'
+      ? `${total} item sudah lebih dari 24 jam di proses vendor.`
+      : `${total} item cuci ulang belum selesai diproses.`
+  }
+
+  const goToAlertDetail = () => {
+    if (!activeAlert) return
+    navigate(alertMeta(activeAlert.type).target)
+    closeActiveAlert()
+  }
+
   return (
     <div className="space-y-6 animate-fade-in">
+      <Modal
+        open={!!activeAlert}
+        onClose={closeActiveAlert}
+        title={activeAlert ? alertMeta(activeAlert.type).title : ''}
+        width="max-w-2xl"
+      >
+        {activeAlert && (
+          <div>
+            <p className="text-sm text-gray-500">{alertSummary(activeAlert.type, activeAlert.items)}</p>
+            <div className="mt-3 max-h-[350px] overflow-y-auto space-y-2">
+              {activeAlert.items.map((item, idx) => {
+                const hours = Number(
+                  activeAlert.type === 'clean' ? item.hours_in_laundry : item.hours_stuck,
+                ) || 0
+                const critical = hours >= 48
+                const total =
+                  activeAlert.type === 'vendor'
+                    ? Number(item.total_at_Vendor) || 0
+                    : activeAlert.type === 'rewash'
+                      ? Number(item.total_at_rewash) || 0
+                      : 0
+
+                return (
+                  <div
+                    key={`${activeAlert.type}-${item.tag_id ?? item.item_name ?? idx}-${idx}`}
+                    className="rounded-lg border border-gray-100 bg-gray-50/60 px-3 py-2"
+                    style={{ borderLeft: `3px solid ${critical ? '#dc3545' : '#ffc107'}` }}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-gray-800 truncate">{item.item_name || '-'}</p>
+                        <p className="text-xs text-gray-400 truncate">
+                          {activeAlert.type === 'clean'
+                            ? `${item.tag_id || ''} · No. ${item.number || '-'}`
+                            : `${total} item belum selesai`}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-xs font-semibold shrink-0 ${critical ? 'text-red-600' : 'text-amber-600'}`}
+                      >
+                        {formatDuration(hours)}
+                      </span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button onClick={closeActiveAlert} className="btn-secondary !py-2 text-xs">
+                Tutup
+              </button>
+              <button onClick={goToAlertDetail} className="btn-primary !py-2 text-xs">
+                Lihat Detail
+              </button>
+            </div>
+            {alertQueue.length > 1 && (
+              <p className="mt-2 text-right text-[11px] text-gray-400">
+                {alertQueue.length - 1} notifikasi lainnya menunggu
+              </p>
+            )}
+          </div>
+        )}
+      </Modal>
+
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>

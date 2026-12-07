@@ -105,6 +105,36 @@ export async function getDashboard(): Promise<
   return apiGetCached(url, 10_000)
 }
 
+export interface DashboardAlertItem {
+  item_name?: string
+  item_readable?: string
+  part?: string
+  size?: string
+  tag_id?: string
+  number?: string
+  total_at_Vendor?: number
+  total_at_rewash?: number
+  hours_stuck?: number
+  hours_in_laundry?: number
+  oldest_sent_at?: string
+  received_at?: string
+}
+
+export interface DashboardAlerts {
+  vendor: DashboardAlertItem[]
+  rewash: DashboardAlertItem[]
+  clean: DashboardAlertItem[]
+}
+
+export async function getDashboardAlerts(): Promise<ApiResult<DashboardAlerts>> {
+  const url = `${ApiService.getBaseUrl()}/rfid/dashboard-alerts`
+  const res = await apiGet<{ success: boolean; data: DashboardAlerts }>(url)
+  if (res.ok && res.data?.data) {
+    return { ok: true, data: res.data.data }
+  }
+  return { ok: false, message: res.message || 'Gagal memuat notifikasi dashboard' }
+}
+
 export async function getStatusDetailGrouped(statusCode: string): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/status-detail-grouped/${statusCode}`
   return apiGetCached(url, 15_000)

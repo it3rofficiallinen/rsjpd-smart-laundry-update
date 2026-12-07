@@ -40,6 +40,14 @@ export interface AppConfigMenu {
   sort_order: number
 }
 
+export interface AppConfigRingtone {
+  label: string
+  group: string
+  type: string
+  gain: number
+  notes: number[][]
+}
+
 export interface AppConfigPayload {
   version: string
   client?: string
@@ -57,6 +65,8 @@ export interface AppConfigPayload {
   content?: Record<string, string>
   features?: Record<string, boolean>
   settings: Record<string, any>
+  ringtone?: string
+  ringtones?: Record<string, AppConfigRingtone>
   menus: AppConfigMenu[]
   sections: { label: string; items: AppConfigMenu[] }[]
   statuses: AppConfigStatus[]
