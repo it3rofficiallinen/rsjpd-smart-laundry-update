@@ -108,8 +108,14 @@ function deviceStatus(d: BluetoothDeviceInfo): { text: string; tone: 'ready' | '
 }
 
 export default function PrintPrompt() {
-  const doc = usePrintPrompt((s) => s.doc)
+  const docs = usePrintPrompt((s) => s.docs)
+  const index = usePrintPrompt((s) => s.index)
+  const advance = usePrintPrompt((s) => s.advance)
   const close = usePrintPrompt((s) => s.close)
+
+  const open = docs.length > 0
+  const total = docs.length
+  const doc = docs[index] ?? null
 
   const [printers, setPrinters] = useState<PrinterInfo[]>([])
   const [printerError, setPrinterError] = useState('')
@@ -130,6 +136,9 @@ export default function PrintPrompt() {
   const [btBusy, setBtBusy] = useState('') // MAC yang sedang diproses
 
   const [busy, setBusy] = useState(false)
+  // Setelah dokumen berhasil dikirim ke printer, tampilkan konfirmasi apakah
+  // struk benar-benar tercetak. Belum tercetak → bisa pilih printer & cetak lagi.
+  const [confirming, setConfirming] = useState(false)
 
   const paper = device === 'usb' ? paperUsb : paperBt
   const printerName = device === 'usb' ? printerUsb : ''
@@ -223,10 +232,10 @@ export default function PrintPrompt() {
 
   // Saat mode Bluetooth dipilih, cari perangkat sekali otomatis.
   useEffect(() => {
-    if (!doc || device !== 'bt') return
+    if (!open || device !== 'bt') return
     if (btScanned || btScanning) return
     scanBt()
-  }, [doc, device, btScanned, btScanning, scanBt])
+  }, [open, device, btScanned, btScanning, scanBt])
 
   const openSettings = async (target: 'bluetooth' | 'printers') => {
     const res = await openWindowsSettings(target)
@@ -234,7 +243,7 @@ export default function PrintPrompt() {
   }
 
   useEffect(() => {
-    if (!doc) return
+    if (!open) return
     const p = loadPrefs()
     setDevice(p.device)
     setPaperUsb(p.paperUsb)
@@ -248,14 +257,15 @@ export default function PrintPrompt() {
     setBtScanned(false)
     setBtMessage('')
     setBtQuery('')
+    setConfirming(false)
     refreshPrinters()
-  }, [doc, refreshPrinters])
+  }, [open, refreshPrinters])
 
   // Simpan pilihan operator supaya tidak perlu diatur ulang tiap kali cetak.
   useEffect(() => {
-    if (!doc) return
+    if (!open) return
     savePrefs({ device, paperUsb, paperBt, printerUsb, printerBt: btSelected })
-  }, [doc, device, paperUsb, paperBt, printerUsb, btSelected])
+  }, [open, device, paperUsb, paperBt, printerUsb, btSelected])
 
   const changeDevice = (next: Device) => {
     setDevice(next)
@@ -330,10 +340,26 @@ export default function PrintPrompt() {
     setBusy(false)
     if (ok) {
       toast.success(`Dokumen dikirim ke printer (${doc.items.length} item · ${paper})`)
-      close()
+      // Jangan langsung menutup dialog: pastikan dulu struk benar-benar tercetak.
+      setConfirming(true)
     } else {
       toast.error(`Gagal mencetak: ${message || 'periksa printer lalu coba lagi'}`)
     }
+  }
+
+  // Operator sudah memastikan struk tercetak → lanjut struk berikutnya / tutup.
+  const handleConfirmed = () => {
+    setConfirming(false)
+    if (index < total - 1) {
+      advance()
+    } else {
+      close()
+    }
+  }
+
+  // Struk belum tercetak → kembali ke form cetak (printer bisa dipilih ulang).
+  const handlePrintAgain = () => {
+    setConfirming(false)
   }
 
   const handlePreview = async () => {
@@ -357,8 +383,50 @@ export default function PrintPrompt() {
   const selectedConnected = !!selectedBt && btConnected === selectedBt.mac
 
   return (
-    <Modal open={!!doc} onClose={close} title="Cetak Data?" width="max-w-xl">
-      {doc && (
+    <Modal
+      open={open}
+      onClose={close}
+      title={
+        confirming
+          ? 'Konfirmasi Hasil Cetak'
+          : total > 1
+            ? `Cetak Data (Struk ${index + 1} dari ${total})?`
+            : 'Cetak Data?'
+      }
+      width="max-w-xl"
+    >
+      {doc && confirming ? (
+        <div className="space-y-5">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+            <div className="flex items-start gap-2.5">
+              <span className="mt-0.5 text-emerald-600">{PRINTER_ICON}</span>
+              <div>
+                <p className="text-sm font-semibold text-emerald-800">Apakah struk sudah tercetak?</p>
+                <p className="text-xs text-emerald-700 mt-0.5">
+                  {doc.title} · {doc.items.length} item
+                  {total > 1 ? ` · Struk ${index + 1} dari ${total}` : ''}. Pastikan kertas struk keluar
+                  dengan benar sebelum menutup dialog.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <p className="text-xs text-gray-500">
+            Pilih <span className="font-semibold">Sudah Tercetak</span> untuk menutup dialog. Jika belum
+            tercetak, pilih <span className="font-semibold">Cetak Lagi</span> untuk memilih printer dan
+            mencetak ulang.
+          </p>
+
+          <div className="flex flex-wrap gap-2.5 pt-1">
+            <button type="button" onClick={handlePrintAgain} className="btn-secondary flex-1 min-w-[120px]">
+              Cetak Lagi
+            </button>
+            <button type="button" onClick={handleConfirmed} className="btn-primary flex-1 min-w-[140px]">
+              {index < total - 1 ? 'Sudah, Lanjut' : 'Sudah Tercetak'}
+            </button>
+          </div>
+        </div>
+      ) : doc && (
         <div className="space-y-5">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
             <div className="flex items-start gap-2.5">
@@ -368,6 +436,7 @@ export default function PrintPrompt() {
                   {doc.note || 'Data berhasil disimpan.'}
                 </p>
                 <p className="text-xs text-emerald-700 mt-0.5">
+                  {total > 1 ? `Struk ${index + 1} dari ${total} · ` : ''}
                   {doc.title} · {doc.items.length} item — mau dicetak sekarang?
                 </p>
               </div>

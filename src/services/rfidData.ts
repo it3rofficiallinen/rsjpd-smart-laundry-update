@@ -271,7 +271,8 @@ export async function doLaundryOut(tagIds: string[], payload: {
 export async function doRewash(tagIds: string[], payload: {
   officer: string
   reason: string
-  weight: number
+  // Cuci ulang tidak memakai berat karena tidak menghitung biaya lagi.
+  weight?: number
   date?: string
 }): Promise<ApiResult<any>> {
   const url = `${ApiService.getBaseUrl()}/rfid/rewash`

@@ -5,6 +5,7 @@ import { toast } from '../components/ui/toast'
 import {
   doLaundryIn,
   doLaundryInVendor,
+  doLaundryOut,
   doVendorComplete,
   doStorageIn,
   doStorageOut,
@@ -94,6 +95,7 @@ export default function LaundryPage() {
   const [refreshKey, setRefreshKey] = useState(0)
   const { user } = useAuth()
   const requestPrint = usePrintPrompt((s) => s.request)
+  const requestPrints = usePrintPrompt((s) => s.requestMany)
   const statusLabel = useStatusLabel()
   const laundryVendor = useLaundryVendorName()
   const warehouseStatuses = useWarehouseStatuses()
@@ -148,26 +150,59 @@ export default function LaundryPage() {
       ? (Number(weight) || 0) > 0 && officer != null
       : mode === 'ruangan'
         ? roomId !== '' && officer != null
-        : mode === 'Vendor' || mode === 'bersih' || mode === 'lemari'
-          ? officer != null
-          : true
+        : mode === 'Vendor'
+          ? (Number(weight) || 0) > 0 && officer != null
+          : mode === 'bersih' || mode === 'lemari'
+            ? officer != null
+            : true
+
+  // Ringkasan ruang asal (status awal) untuk struk Masuk Laundry Kotor.
+  const originText = roomSummary.length
+    ? roomSummary.map(([room, n]) => `${room} (${n})`).join(', ')
+    : ''
+
+  // Dokumen struk alur laundry: menampilkan status awal dan tujuan agar
+  // perpindahan ruangan -> Laundry Kotor -> Vendor tercatat jelas.
+  const buildLaundryDoc = (title: string, note: string, origin: string, destination: string) => ({
+    title,
+    note,
+    meta: printMeta([
+      metaEntry('Tanggal', printDateLabel(date)),
+      officer ? metaEntry('Petugas', officer.name) : null,
+      metaEntry('Status Awal', origin),
+      metaEntry('Tujuan', destination),
+      metaEntry('Berat', `${Number(weight) || 0} kg`),
+      metaEntry('Jenis', danger),
+    ]),
+    items: printItemsFromRows(validTags),
+  })
 
   // Susun dokumen cetak dari tag yang baru dikirim. Dipanggil sebelum form
   // direset supaya tanggal/petugas/berat masih terbaca.
   const showPrintPrompt = (title: string, note?: string) => {
+    if (mode === 'kotor') {
+      requestPrint(buildLaundryDoc(title, note || `Dikirim ke ${lkLabel}`, originText, lkLabel))
+      return
+    }
+    if (mode === 'Vendor') {
+      // Status awal mengikuti ruangan barang saat ini (mis. Gudang -> Vendor),
+      // bukan selalu Laundry Kotor.
+      requestPrint(buildLaundryDoc(title, note || 'Dari status awal', originText, laundryVendor))
+      return
+    }
+
     const roomName = destinationRooms.find((r) => r.id_room === Number(roomId))?.room
-    const metaLines = printMeta([
-      metaEntry('Tanggal', printDateLabel(date)),
-      metaEntry('Mode', meta.label),
-      officer ? metaEntry('Petugas', officer.name) : null,
-      mode === 'kotor' ? metaEntry('Berat', `${Number(weight) || 0} kg`) : null,
-      mode === 'kotor' ? metaEntry('Jenis', danger) : null,
-      mode === 'ruangan' && roomName ? metaEntry('Ruangan Tujuan', roomName) : null,
-    ])
     requestPrint({
       title,
       note,
-      meta: metaLines,
+      meta: printMeta([
+        metaEntry('Tanggal', printDateLabel(date)),
+        metaEntry('Mode', meta.label),
+        officer ? metaEntry('Petugas', officer.name) : null,
+        mode === 'ruangan' && roomName ? metaEntry('Ruangan Tujuan', roomName) : null,
+        mode === 'bersih' ? metaEntry('Status Awal', snLabel) : null,
+        mode === 'bersih' ? metaEntry('Tujuan', lbLabel) : null,
+      ]),
       items: printItemsFromRows(validTags),
     })
   }
@@ -194,7 +229,7 @@ export default function LaundryPage() {
           date: date || undefined,
         })
       } else if (mode === 'Vendor') {
-        res = await doLaundryInVendor(selected, {
+        res = await doLaundryOut(selected, {
           weight: Number(weight) || 0,
           danger,
           officer: officer?.name || '',
@@ -214,7 +249,7 @@ export default function LaundryPage() {
             title: 'Kirim Ruangan',
             note: `Ruangan tujuan: ${destinationRooms.find((r) => r.id_room === Number(roomId))?.room || '-'}`,
           },
-          Vendor: { title: `Kirim ke ${laundryVendor}`, note: `Dari ${lkLabel}` },
+          Vendor: { title: `Kirim ke ${laundryVendor}`, note: 'Dari status awal' },
           bersih: { title: `Masuk ${lbLabel}`, note: `Selesai ${snLabel}` },
           lemari: { title: 'Simpan Lemari', note: 'Disimpan ke Lemari Penyimpanan' },
         }
@@ -248,7 +283,17 @@ export default function LaundryPage() {
       })
       if (res?.ok) {
         toast.success(res.data?.message || 'Berhasil')
-        showPrintPrompt(`Kirim ke ${laundryVendor}`, `Dari ${lkLabel}`)
+        // Aksi gabungan = dua perpindahan: status awal -> Laundry Kotor,
+        // lalu Laundry Kotor -> Vendor. Cetak dua struk terpisah.
+        requestPrints([
+          buildLaundryDoc(`Masuk ${lkLabel}`, `Dari status awal ke ${lkLabel}`, originText, lkLabel),
+          buildLaundryDoc(
+            `Kirim ke ${laundryVendor}`,
+            `Dari ${lkLabel} ke ${laundryVendor}`,
+            lkLabel,
+            laundryVendor,
+          ),
+        ])
         setWeight('0')
         setReason('')
         setRoomId('')
@@ -381,7 +426,37 @@ export default function LaundryPage() {
               </div>
             </>
           )}
-          {((mode as string) === 'Vendor' || (mode as string) === 'bersih' || (mode as string) === 'lemari') && (
+          {mode === 'Vendor' && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Berat (kg) *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={weight}
+                    onChange={(e) => setWeight(e.target.value)}
+                    className="input"
+                    placeholder="0"
+                  />
+                </div>
+                <div>
+                  <label className="label">Jenis</label>
+                  <select value={danger} onChange={(e) => setDanger(e.target.value)} className="input">
+                    <option value="Infeksius">Infeksius</option>
+                    <option value="Not Infeksius">Not Infeksius</option>
+                    <option value="Infeksius & Not Infeksius">Infeksius & Not Infeksius</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="label">Petugas *</label>
+                <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={mode} />
+              </div>
+            </>
+          )}
+          {((mode as string) === 'bersih' || (mode as string) === 'lemari') && (
             <div>
               <label className="label">Petugas *</label>
               <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={mode} />

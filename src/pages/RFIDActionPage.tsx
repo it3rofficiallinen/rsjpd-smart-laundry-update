@@ -83,7 +83,7 @@ export default function RFIDActionPage() {
     setRoomOpen(false)
     setOfficer(null)
     setDate(todayISO())
-    setWeight(type === 'laundry-out' || type === 'rewash' ? '' : '0')
+    setWeight(type === 'laundry-out' ? '' : '0')
     setNeedWeight(false)
     if ((type === 'storage-out' || type === 'laundry-in')) {
       const res = await getRooms()
@@ -137,12 +137,10 @@ export default function RFIDActionPage() {
         }
         case 'rewash': {
           if (!reason) return toast.warning('Alasan cuci ulang wajib diisi')
-          const rewashWeight = Number(weight)
-          if (!rewashWeight || rewashWeight <= 0) return toast.warning('Berat cuci ulang wajib diisi')
+          // Cuci ulang tidak memakai berat karena tidak menghitung biaya lagi.
           res = await doRewash(selected, {
             officer: officer?.name || '',
             reason,
-            weight: rewashWeight,
             date: date || undefined,
           })
           break
@@ -162,6 +160,14 @@ export default function RFIDActionPage() {
         toast.success(res.data?.message || 'Berhasil')
         const rowsToPrint = tags.filter((t) => t.epc && t.registered !== false)
         const roomName = destinationRooms.find((r) => r.id_room === Number(roomId))?.room
+        const originMap: Record<string, number> = {}
+        rowsToPrint.forEach((t) => {
+          const key = t.room_name || 'Ruang Asal (Belum terisi)'
+          originMap[key] = (originMap[key] || 0) + 1
+        })
+        const originText = Object.entries(originMap)
+          .map(([room, n]) => `${room} (${n})`)
+          .join(', ')
         requestPrint({
           title: actionModal.title,
           note: res.data?.message || 'Data berhasil diproses',
@@ -169,7 +175,11 @@ export default function RFIDActionPage() {
             metaEntry('Tanggal', printDateLabel(date)),
             officer ? metaEntry('Petugas', officer.name) : null,
             roomName ? metaEntry('Ruangan Tujuan', roomName) : null,
-            actionModal.type === 'laundry-in' || actionModal.type === 'rewash' || (actionModal.type === 'laundry-out' && Number(weight) > 0)
+            actionModal.type === 'laundry-in' ? metaEntry('Status Awal', originText) : null,
+            actionModal.type === 'laundry-in' ? metaEntry('Tujuan', lkLabel) : null,
+            actionModal.type === 'laundry-out' ? metaEntry('Status Awal', originText) : null,
+            actionModal.type === 'laundry-out' ? metaEntry('Tujuan', laundryVendor) : null,
+            actionModal.type === 'laundry-in' || (actionModal.type === 'laundry-out' && Number(weight) > 0)
               ? metaEntry('Berat', `${Number(weight) || 0} kg`)
               : null,
             actionModal.type === 'laundry-in' || actionModal.type === 'laundry-out' ? metaEntry('Jenis', danger) : null,
@@ -541,13 +551,11 @@ export default function RFIDActionPage() {
             {actionModal.type === 'rewash' && (
               <>
                 <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs text-blue-800">
-                  Item akan dicuci ulang dan langsung masuk ke Proses {laundryVendor}.
+                  Item akan dicuci ulang dan langsung masuk ke Proses {laundryVendor}. Cuci ulang tidak
+                  dikenakan berat (kg) atau biaya lagi karena merupakan perbaikan dari proses sebelumnya.
                 </div>
                 <Field label="Petugas">
                   <OfficerPinSelect onVerified={(o) => setOfficer(o)} resetKey={actionModal.type} />
-                </Field>
-                <Field label="Berat (kg) *">
-                  <input type="number" min="0.01" step="0.01" value={weight} onChange={(e) => setWeight(e.target.value)} className="input" placeholder="0.00" />
                 </Field>
                 <Field label="Alasan Cuci Ulang">
                   <input value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="Contoh: noda masih tersisa" />
@@ -572,7 +580,7 @@ export default function RFIDActionPage() {
                 disabled={
                   busy ||
                   (needOfficer(actionModal.type) && !officer) ||
-                  ((actionModal.type === 'rewash' || (actionModal.type === 'laundry-out' && needWeight)) && !(Number(weight) > 0))
+                  (actionModal.type === 'laundry-out' && needWeight && !(Number(weight) > 0))
                 }
                 className="btn flex-1 text-white font-medium"
                 style={{
@@ -580,7 +588,7 @@ export default function RFIDActionPage() {
                   opacity:
                     busy ||
                     (needOfficer(actionModal.type) && !officer) ||
-                    ((actionModal.type === 'rewash' || (actionModal.type === 'laundry-out' && needWeight)) && !(Number(weight) > 0))
+                    (actionModal.type === 'laundry-out' && needWeight && !(Number(weight) > 0))
                       ? 0.55
                       : 1,
                 }}

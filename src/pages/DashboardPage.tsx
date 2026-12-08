@@ -364,19 +364,19 @@ export default function DashboardPage() {
         title: 'Cuci Ulang Menumpuk!',
         subtitle: 'Item cuci ulang belum selesai diproses.',
         accent: '#8b5cf6',
-        target: '/rewash',
+        target: `/status/${getStatusCodeBySlug('cuci_ulang') ?? 'CU'}`,
       }
     }
     return {
-      title: 'Laundry Bersih Stagnan!',
-      subtitle: 'Item menunggu lebih dari 24 jam di Laundry Bersih.',
+      title: 'Laundry Bersih!',
+      subtitle: 'Item menunggu di Laundry Bersih.',
       accent: '#0ea5e9',
-      target: '/laundry/bersih',
+      target: `/status/${getStatusCodeBySlug('laundry_bersih') ?? 'LB'}`,
     }
   }
 
   const alertSummary = (type: DashboardAlertType, items: DashboardAlertItem[]) => {
-    if (type === 'clean') return `${items.length} item menunggu lebih dari 24 jam di Laundry Bersih.`
+    if (type === 'clean') return `${items.length} item menunggu di Laundry Bersih.`
     const field = type === 'vendor' ? 'total_at_Vendor' : 'total_at_rewash'
     const total = items.reduce((sum, item) => sum + (Number(item[field]) || 0), 0)
     return type === 'vendor'
