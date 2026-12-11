@@ -15,6 +15,7 @@ export interface OfficerInfo {
   phone: string
   access: number
   has_pin: boolean
+  has_face?: boolean
 }
 
 export async function getOfficers(): Promise<ApiResult<OfficerInfo[]>> {
@@ -36,6 +37,18 @@ export async function verifyOfficerPin(officer: {
     return { ok: true, data: res.data.data }
   }
   return { ok: false, message: res.data?.message || res.message || 'Verifikasi PIN gagal' }
+}
+
+export async function verifyOfficerFace(officer: {
+  email: string
+  descriptor: number[]
+}): Promise<ApiResult<{ user: OfficerInfo }>> {
+  const url = `${ApiService.getBaseUrl()}/api/auth/verify-face`
+  const res = await apiPost<{ status: string; message?: string; data?: { user: OfficerInfo } }>(url, officer)
+  if (res.ok && res.data?.status === 'success' && res.data.data?.user) {
+    return { ok: true, data: res.data.data }
+  }
+  return { ok: false, message: res.data?.message || res.message || 'Verifikasi wajah gagal' }
 }
 
 export async function checkTags(epcList: string[]): Promise<ApiResult<CheckTagsResult>> {

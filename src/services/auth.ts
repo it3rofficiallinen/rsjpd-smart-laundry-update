@@ -58,6 +58,26 @@ export async function login(email: string, password: string): Promise<ApiResult<
   return { ok: false, message: loginErrorMessage(res), status: res.status }
 }
 
+export async function loginWithFace(descriptor: number[]): Promise<ApiResult<LoginResponse>> {
+  const url = `${ApiService.getBaseUrl()}/api/auth/login-face`
+  const res = await apiPost<LoginResponse>(url, { descriptor })
+  if (res.ok && res.data?.status === 'success' && res.data.data?.user) {
+    const u = res.data.data.user
+    const user: UserModel = {
+      id_user: u.id_user,
+      name: u.name,
+      email: u.email,
+      access: u.access,
+      hospital: u.hospital,
+      photo: u.photo ?? undefined,
+    }
+    Config.ApiBaseUrl = ApiService.getBaseUrl()
+    useAuth.getState().setUser(user, res.data.data.token || '')
+    return { ok: true, data: res.data }
+  }
+  return { ok: false, message: loginErrorMessage(res), status: res.status }
+}
+
 export async function logout() {
   try {
     await apiPost('/api/auth/logout')
